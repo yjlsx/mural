@@ -1,0 +1,67 @@
+name: iOS unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/ios/**'
+      - '.github/workflows/ios-unsigned-ipa.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Build unsigned device app
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project apps/ios/Mural.xcodeproj \
+            -scheme Mural \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP="build/DerivedData/Build/Products/Release-iphoneos/Mural.app"
+          test -d "$APP"
+          rm -rf Payload Mural-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/Mural.app
+          zip -qry Mural-unsigned.ipa Payload
+          shasum -a 256 Mural-unsigned.ipa | tee Mural-unsigned.ipa.sha256
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          ls -lh Mural-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mural-unsigned-ipa
+          path: |
+            Mural-unsigned.ipa
+            Mural-unsigned.ipa.sha256
+          if-no-files-found: error
+          retention-days: 30
