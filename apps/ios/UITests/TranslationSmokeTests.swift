@@ -68,6 +68,9 @@ final class TranslationSmokeTests: XCTestCase {
         app.launchArguments = ["-mural-ui-conversation"]
         #endif
         app.launch()
+        let guidance = app.descendants(matching: .any).matching(identifier: "first-turn-guidance").firstMatch
+        XCTAssertTrue(guidance.waitForExistence(timeout: 6))
+        XCTAssertTrue(guidance.isHittable)
         let source = app.descendants(matching: .any).matching(identifier: "source-text").firstMatch
         let toggleInput = app.buttons["toggle-text-input"]
         XCTAssertTrue(toggleInput.waitForExistence(timeout: 6))

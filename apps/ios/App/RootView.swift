@@ -363,11 +363,27 @@ struct TranslationView: View {
                 if !showingTextInput && model.turns.isEmpty && model.parkedDrafts.isEmpty && !model.hasUnfinishedSource && model.turnRecovery == nil && model.speechInputFallback == nil && model.speechPhase == .idle && !model.isTranslating {
                     let hint = firstTurnHint
                     VStack(alignment: .leading, spacing: 6) {
-                        Label(hint.title, systemImage: hint.symbol).font(.headline).accessibilityAddTraits(.isHeader)
-                        Text(hint.text).font(.subheadline).foregroundStyle(MuralColor.secondary)
+                        HStack(alignment: .center, spacing: 12) {
+                            Image(systemName: hint.symbol)
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(MuralColor.orange)
+                                .frame(width: 48, height: 48)
+                                .background(MuralColor.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 15))
+                                .accessibilityHidden(true)
+                            Text(hint.title)
+                                .font(.headline)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        .padding(.bottom, 4)
+                        Text(hint.text)
+                            .font(.subheadline)
+                            .foregroundStyle(MuralColor.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .muralCard(MuralColor.paper)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("first-turn-guidance")
                 }
                 if !model.turns.isEmpty {
                     LazyVStack(alignment: .leading, spacing: 10) {
