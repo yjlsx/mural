@@ -107,7 +107,7 @@ struct TranslationView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     private var conversationIsActive: Bool { isSelected && !showingSettings && scenePhase == .active }
-    private var compactLanguageControls: Bool { dynamicTypeSize >= .xxLarge || showingTextInput }
+    private var compactLanguageControls: Bool { dynamicTypeSize >= .xxLarge }
     private var languageDirection: String { "\(model.configuration.sourceLanguage) → \(model.configuration.targetLanguage)" }
     private var firstTurnHint: (title: String, symbol: String, text: String) {
         if model.needsProviderSetup && model.keychainUnavailable { return ("暂时读不到已保存的 Key", "lock", "可以先打字留作草稿。解锁后点「重新检查钥匙串」，不会开麦或发送原文。") }
@@ -201,17 +201,15 @@ struct TranslationView: View {
             Text("接收地址：\(request.endpoint.absoluteString)\n\n边说边译会分次发送临时原文，服务商可能逐次计费。仅翻译定稿只发送完整语句。语音识别音频可能由 Apple 处理。")
         }
         .toolbar {
-            if compactLanguageControls {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Button("原文语言：\(selectedLanguage(.source))") { chooseLanguage(.source) }
-                        Button("目标语言：\(selectedLanguage(.target))") { chooseLanguage(.target) }
-                        Button("交换语言") { model.swapLanguages() }
-                            .disabled(model.configuration.sourceLanguage == "自动识别")
-                    } label: { Label("翻译方向", systemImage: "globe") }
-                    .accessibilityLabel("翻译方向").accessibilityValue(languageDirection)
-                    .accessibilityIdentifier("language-direction")
-                }
+            ToolbarItem(placement: .topBarLeading) {
+                Menu {
+                    Button("原文语言：\(selectedLanguage(.source))") { chooseLanguage(.source) }
+                    Button("目标语言：\(selectedLanguage(.target))") { chooseLanguage(.target) }
+                    Button("交换语言") { model.swapLanguages() }
+                        .disabled(model.configuration.sourceLanguage == "自动识别")
+                } label: { Label("翻译方向", systemImage: "globe") }
+                .accessibilityLabel("翻译方向").accessibilityValue(languageDirection)
+                .accessibilityIdentifier("language-direction")
             }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
