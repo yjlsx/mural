@@ -133,9 +133,13 @@ struct TranslationView: View {
                     languageButton(.source)
                     Button { model.swapLanguages() } label: {
                         Image(systemName: "arrow.2.squarepath")
+                            .font(.subheadline.weight(.semibold))
                             .muralIconTarget()
+                            .background(MuralColor.butter, in: Circle())
                     }
                     .accessibilityLabel("交换语言")
+                    .accessibilityIdentifier("swap-languages")
+                    .buttonStyle(.plain)
                     .disabled(model.configuration.sourceLanguage == "自动识别")
                     languageButton(.target)
                 }
@@ -272,13 +276,18 @@ struct TranslationView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(side.title).font(.caption).foregroundStyle(MuralColor.secondary)
-                    Text(selectedLanguage(side)).font(.headline).foregroundStyle(MuralColor.ink)
+                    Text(selectedLanguage(side))
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(MuralColor.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.down").font(.caption)
             }
-            .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 52)
-            .background(MuralColor.paper, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 58)
+            .background(MuralColor.paper, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(MuralColor.secondary.opacity(0.16)))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(side.title).accessibilityValue(selectedLanguage(side))
