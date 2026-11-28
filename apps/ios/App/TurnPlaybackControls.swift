@@ -87,6 +87,7 @@ struct TurnPlaybackNotice: View {
     var body: some View {
         Label(issue.message(for: reader), systemImage: "speaker.slash").font(.footnote)
             .foregroundStyle(MuralColor.secondary)
+            .accessibilityElement(children: .combine)
             .accessibilityIdentifier("playback-issue-\(issue.turnID)")
     }
 }

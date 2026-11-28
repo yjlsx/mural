@@ -7,8 +7,10 @@ final class AppSwitcherPrivacyTests: XCTestCase {
     func testBackgroundCoverSurvivesCancelledForegroundReturnUntilActivationAndPreservesPresentedDraft() throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
         let root = UIViewController()
         window.rootViewController = root
+        root.loadViewIfNeeded()
         window.isHidden = false
         window.layoutIfNeeded()
         defer { window.isHidden = true }
@@ -19,6 +21,7 @@ final class AppSwitcherPrivacyTests: XCTestCase {
         draft.text = "尚未发送的测试草稿"
         sheet.view.addSubview(draft)
         root.present(sheet, animated: false)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         window.layoutIfNeeded()
         XCTAssertTrue(draft.window === window)
 

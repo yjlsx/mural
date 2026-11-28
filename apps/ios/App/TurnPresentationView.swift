@@ -192,7 +192,10 @@ struct TurnPresentationView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Label((language ?? .zh).presentationTools.close, systemImage: "xmark").labelStyle(.iconOnly) }
+                    Button {
+                        model.stopSpeaking()
+                        dismiss()
+                    } label: { Label((language ?? .zh).presentationTools.close, systemImage: "xmark").labelStyle(.iconOnly) }
                         .accessibilityIdentifier("presented-close")
                 }
             }

@@ -232,7 +232,9 @@ final class SpokenConversationTests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.tap()
         input.typeText("Two tickets, please.")
-        app.buttons["keyboard-translate-button"].tap()
+        let keyboardTranslate = app.buttons["keyboard-translate-button"]
+        XCTAssertTrue(keyboardTranslate.waitForExistence(timeout: 5))
+        keyboardTranslate.tap()
         let settings = app.buttons["检查翻译接口设置"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         settings.tap()
@@ -730,6 +732,7 @@ final class SpokenConversationTests: XCTestCase {
         app.buttons["resume-current-draft"].tap()
         XCTAssertEqual(input.value as? String, "Unsent travel note")
         app.buttons["toggle-text-input"].tap()
+        XCTAssertTrue(app.buttons["listen-button"].waitForExistence(timeout: 5))
         app.tabBars.buttons["历史"].tap()
         XCTAssertTrue(app.staticTexts["还没有翻译记录"].waitForExistence(timeout: 5))
     }
@@ -843,7 +846,7 @@ final class SpokenConversationTests: XCTestCase {
             let toggle = app.switches["保存翻译历史"]
             XCTAssertTrue(toggle.waitForExistence(timeout: 5))
             XCTAssertEqual(toggle.value as? String, enabled ? "0" : "1")
-            toggle.tap()
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
             XCTAssertEqual(toggle.value as? String, enabled ? "1" : "0")
             app.navigationBars["隐私与数据"].buttons.firstMatch.tap()
             app.buttons["完成"].tap()

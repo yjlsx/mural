@@ -165,8 +165,13 @@ struct TranslationView: View {
             HStack(spacing: 12) {
                 if model.speechPhase == .idle && !model.isTranslating {
                     Button {
-                        if !showingTextInput { model.prepareKeyboardInput() }
-                        showingTextInput.toggle()
+                        if showingTextInput {
+                            dismissKeyboardFocus()
+                            showingTextInput = false
+                        } else {
+                            model.prepareKeyboardInput()
+                            showingTextInput = true
+                        }
                     } label: {
                         Image(systemName: showingTextInput ? "keyboard.chevron.compact.down" : "keyboard")
                             .muralSymbolSwap(showingTextInput)
@@ -186,6 +191,7 @@ struct TranslationView: View {
                 } else if model.speechPhase == .finishing {
                     Label(replyControls.finishing, systemImage: "mic.slash")
                         .frame(maxWidth: .infinity, minHeight: 50)
+                        .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("speech-finishing")
                 } else {
                     listeningButton
@@ -220,7 +226,13 @@ struct TranslationView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
-        .onChange(of: showingTextInput) { _, visible in editingText = visible }
+        .onChange(of: showingTextInput) { _, visible in
+            if visible {
+                editingText = true
+            } else {
+                dismissKeyboardFocus()
+            }
+        }
         .onChange(of: model.turns.last?.id) { _, id in if id != nil { showingTextInput = false } }
         .onChange(of: model.configuration.approvedEndpoint) { _, _ in choosingPreview = false }
         .alert(consentRequest?.title ?? "字幕模式", isPresented: $choosingPreview, presenting: consentRequest) { request in
@@ -229,6 +241,22 @@ struct TranslationView: View {
             Button("取消", role: .cancel) {}
         } message: { request in
             Text("接收地址：\(request.endpoint.absoluteString)\n\n边说边译会分次发送临时原文，服务商可能逐次计费。仅翻译定稿只发送完整语句。语音识别音频可能由 Apple 处理。")
+        }
+        .alert(Text(verbatim: (model.typedReplyLanguage ?? .zh).clearDraftActions.question), isPresented: Binding(get: { pendingInputClear != nil }, set: { if !$0 { pendingInputClear = nil } }), presenting: pendingInputClear) { requested in
+            let words = (model.typedReplyLanguage ?? .zh).clearDraftActions
+            Button(words.keep, role: .cancel) {}
+            Button(words.clear, role: .destructive) {
+                model.clearKeyboardDraft(requested)
+                if showingTextInput { editingText = true }
+            }
+        }
+        .alert(item: $draftPendingDiscard) { draft in
+            Alert(title: Text("丢弃这份暂存草稿？"),
+                  message: Text(verbatim: "\(draft.displayTitle)\n\(draft.excerpt)\n\n仅移除这份草稿，当前输入、其他草稿和历史不变。此操作不能撤销。"),
+                  primaryButton: .destructive(Text("丢弃本份")) {
+                      model.discardParkedDraft(id: draft.id)
+                      if model.parkedDrafts.isEmpty { showingParkedDrafts = false }
+                  }, secondaryButton: .cancel(Text("取消")))
         }
         .toolbar {
             if compactLanguageControls {
@@ -254,7 +282,7 @@ struct TranslationView: View {
                 Button(model.typedReplyLanguage?.keyboardReplyActions.submit ?? "翻译并收起", action: submitTextTurn)
                 .disabled(model.isTranslating || !canTranslate)
                 .accessibilityIdentifier("keyboard-translate-button")
-                Button(model.typedReplyLanguage?.keyboardReplyActions.hide ?? "收起键盘") { editingText = false }
+                Button(model.typedReplyLanguage?.keyboardReplyActions.hide ?? "收起键盘") { dismissKeyboardFocus() }
             }
         }
         .background(MuralColor.cream)
@@ -315,8 +343,13 @@ struct TranslationView: View {
         side == .source ? model.configuration.sourceLanguage : model.configuration.targetLanguage
     }
 
-    private func chooseLanguage(_ side: LanguageSide) {
+    private func dismissKeyboardFocus() {
         editingText = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    private func chooseLanguage(_ side: LanguageSide) {
+        dismissKeyboardFocus()
         model.suspend()
         languageSide = side
     }
@@ -338,7 +371,7 @@ struct TranslationView: View {
     }
 
     private func applyLanguagePair(source: String, target: String, bidirectional: Bool) {
-        editingText = false
+        dismissKeyboardFocus()
         model.suspend()
         if bidirectional && model.configuration.sourceLanguage == target && model.configuration.targetLanguage == source {
             model.swapLanguages()
@@ -360,7 +393,7 @@ struct TranslationView: View {
             HStack(spacing: 6) {
                 if model.configuration.sourceLanguage == "自动识别" {
                     Button {
-                        editingText = false
+                        dismissKeyboardFocus()
                         model.suspend()
                         showingQuickMicSheet = true
                     } label: {
@@ -432,11 +465,12 @@ struct TranslationView: View {
         let clipboard = (model.typedReplyLanguage ?? .zh).draftClipboardActions
         let control = model.textTurnControl
         return VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                TextField(model.typedReplyLanguage?.keyboardReplyActions.type ?? "输入或修改原文", text: $model.sourceText, axis: .vertical)
-                    .focused($editingText)
-                    .lineLimit(1...(dynamicTypeSize.isAccessibilitySize ? 2 : 3))
-                    .accessibilityIdentifier("source-text")
+            TextField(model.typedReplyLanguage?.keyboardReplyActions.type ?? "输入或修改原文", text: $model.sourceText, axis: .vertical)
+                .focused($editingText)
+                .lineLimit(1...(dynamicTypeSize.isAccessibilitySize ? 2 : 3))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("source-text")
+            HStack(spacing: 6) {
                 if model.sourceText.isEmpty {
                     PasteButton(payloadType: String.self) { values in
                         guard showingTextInput, !showingSettings, presentedTurn == nil, let text = values.first else { return }
@@ -453,8 +487,6 @@ struct TranslationView: View {
                         .accessibilityIdentifier("copy-current-input")
                     clearInputButton
                 }
-            }
-            HStack(spacing: 6) {
                 if !model.sourceText.isEmpty && model.input.content.isEmpty {
                     Text(verbatim: model.typedReplyLanguage?.keyboardReplyActions.type ?? "请输入可见文字")
                         .font(.caption).foregroundStyle(MuralColor.secondary)
@@ -486,10 +518,6 @@ struct TranslationView: View {
         }
         .accessibilityLabel(Text(verbatim: words.clear))
         .accessibilityIdentifier("clear-current-input")
-        .alert(Text(verbatim: words.question), isPresented: Binding(get: { pendingInputClear != nil }, set: { if !$0 { pendingInputClear = nil } }), presenting: pendingInputClear) { requested in
-            Button(words.keep, role: .cancel) {}
-            Button(words.clear, role: .destructive) { model.clearKeyboardDraft(requested) }
-        }
         .onDisappear { pendingInputClear = nil }
     }
 
@@ -644,14 +672,6 @@ struct TranslationView: View {
                 }
             }
         } label: { Label("暂存草稿（\(model.parkedDrafts.count)）", systemImage: "tray") }
-        .alert(item: $draftPendingDiscard) { draft in
-            Alert(title: Text("丢弃这份暂存草稿？"),
-                  message: Text(verbatim: "\(draft.displayTitle)\n\(draft.excerpt)\n\n仅移除这份草稿，当前输入、其他草稿和历史不变。此操作不能撤销。"),
-                  primaryButton: .destructive(Text("丢弃本份")) {
-                      model.discardParkedDraft(id: draft.id)
-                      if model.parkedDrafts.isEmpty { showingParkedDrafts = false }
-                  }, secondaryButton: .cancel(Text("取消")))
-        }
         .muralCard(MuralColor.paper)
     }
 
@@ -916,7 +936,7 @@ struct TranslationView: View {
     private func requestRecording(reply: ReplyDirection? = nil, using expected: RecordingControl? = nil) {
         let control = expected ?? model.recordingControl
         guard case .start = control, control == model.recordingControl else { return }
-        editingText = false
+        dismissKeyboardFocus()
         if reply == nil {
             guard model.microphoneLocale != nil else { chooseLanguage(.source); return }
             if model.microphoneMatchesTarget { choosingSpeechDirection = true; return }
@@ -947,7 +967,7 @@ struct TranslationView: View {
         let control = model.textTurnControl
         return {
             guard case .submit = control, control == model.textTurnControl else { return }
-            editingText = false
+            dismissKeyboardFocus()
             performTurnAction { model.performTextTurnControl(control) }
         }
     }
@@ -1114,7 +1134,8 @@ private struct LanguageChoiceView: View {
         return allLanguages.filter { name in
             name.lowercased().contains(query) ||
             Self.subtitle(for: name).lowercased().contains(query) ||
-            Self.code(for: name).lowercased().contains(query)
+            Self.code(for: name).lowercased().contains(query) ||
+            Self.searchKeywords(for: name).contains(query)
         }
     }
 
@@ -1202,6 +1223,27 @@ private struct LanguageChoiceView: View {
     private static func code(for name: String) -> String {
         if name == "自动识别" { return "auto" }
         return ConversationLanguage.allCases.first { $0.title == name }?.rawValue ?? ""
+    }
+
+    private static func searchKeywords(for name: String) -> String {
+        switch name {
+        case "自动识别": "auto detect zidong shibie"
+        case "中文": "chinese zhongwen mandarin putonghua"
+        case "英语": "english yingwen yingyu"
+        case "日语": "japanese riyu riwen nihongo"
+        case "韩语": "korean hanyu hanwen hangul"
+        case "法语": "french fayu fawen"
+        case "德语": "german deyu dewen"
+        case "西班牙语": "spanish xibanyayu"
+        case "俄语": "russian eyu ewen"
+        case "葡萄牙语": "portuguese putaoyayu"
+        case "意大利语": "italian yidaliyu"
+        case "阿拉伯语": "arabic alaboyu"
+        case "印地语": "hindi yindiyu"
+        case "泰语": "thai taiyu"
+        case "越南语": "vietnamese yuenanyu"
+        default: ""
+        }
     }
 
     private static func subtitle(for name: String) -> String {

@@ -884,6 +884,7 @@ private final class TranslationResponseProtocol: URLProtocol, @unchecked Sendabl
         let response = HTTPURLResponse(url: url, statusCode: fixture.status, httpVersion: "HTTP/1.1", headerFields: headers)!
         if let redirectTo = fixture.redirectTo {
             client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: redirectTo), redirectResponse: response)
+            if fixture.finishes { client?.urlProtocolDidFinishLoading(self) }
             return
         }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

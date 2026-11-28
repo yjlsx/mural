@@ -276,6 +276,7 @@ struct HistoryView: View {
             if store.needsHistoryPreferenceReview {
                 VStack(alignment: .leading, spacing: 6) {
                     Label(TranslationStore.historyPreferenceReviewMessage, systemImage: "exclamationmark.triangle").font(.footnote)
+                        .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("history-preference-review")
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) { historyPreferenceChoices }
