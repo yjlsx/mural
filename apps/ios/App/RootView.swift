@@ -128,24 +128,22 @@ struct TranslationView: View {
     var body: some View {
         let needsSetup = model.needsProviderSetup
         VStack(spacing: 8) {
-            if !compactLanguageControls {
-                HStack(spacing: 12) {
-                    languageButton(.source)
-                    Button { model.swapLanguages() } label: {
-                        Image(systemName: "arrow.2.squarepath")
-                            .font(.subheadline.weight(.semibold))
-                            .muralIconTarget()
-                            .background(MuralColor.butter, in: Circle())
-                    }
-                    .accessibilityLabel("交换语言")
-                    .accessibilityIdentifier("swap-languages")
-                    .buttonStyle(.plain)
-                    .disabled(model.configuration.sourceLanguage == "自动识别")
-                    languageButton(.target)
+            HStack(spacing: 12) {
+                languageButton(.source)
+                Button { model.swapLanguages() } label: {
+                    Image(systemName: "arrow.2.squarepath")
+                        .font(.subheadline.weight(.semibold))
+                        .muralIconTarget()
+                        .background(MuralColor.butter, in: Circle())
                 }
-                .font(.subheadline)
-                .foregroundStyle(MuralColor.secondary)
+                .accessibilityLabel("交换语言")
+                .accessibilityIdentifier("swap-languages")
+                .buttonStyle(.plain)
+                .disabled(model.configuration.sourceLanguage == "自动识别")
+                languageButton(.target)
             }
+            .font(.subheadline)
+            .foregroundStyle(MuralColor.secondary)
 
             conversation
             if model.speechPhase == .idle && showingTextInput && !model.isTranslating { sourcePanel }
@@ -205,11 +203,14 @@ struct TranslationView: View {
                 Menu {
                     Button("原文语言：\(selectedLanguage(.source))") { chooseLanguage(.source) }
                     Button("目标语言：\(selectedLanguage(.target))") { chooseLanguage(.target) }
-                    Button("交换语言") { model.swapLanguages() }
-                        .disabled(model.configuration.sourceLanguage == "自动识别")
                 } label: { Label("翻译方向", systemImage: "globe") }
                 .accessibilityLabel("翻译方向").accessibilityValue(languageDirection)
-                .accessibilityIdentifier("language-direction")
+                .accessibilityIdentifier("language-menu")
+            }
+            ToolbarItem(placement: .topBarLeading) { 
+                Button("交换语言") { model.swapLanguages() }
+                    .accessibilityIdentifier("swap-languages")
+                    .disabled(model.configuration.sourceLanguage == "自动识别")
             }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
