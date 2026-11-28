@@ -1,19 +1,37 @@
 import SwiftUI
 
-@main struct MuralApp: App {
-    @State private var store: LearningStore?
-    @State private var startupError: String?
+@main
+@MainActor
+struct MuralApp: App {
+    @StateObject private var model: TranslationViewModel
+    private let appSwitcherPrivacy = AppSwitcherPrivacy()
+
     init() {
-        do { _store = State(initialValue: try LearningStore(inMemory: ProcessInfo.processInfo.arguments.contains("--preview") || AudioVerification.requested)) }
-        catch { _startupError = State(initialValue: "Mural couldn’t open its learning record. Your existing data has not been replaced.") }
+        #if DEBUG && targetEnvironment(simulator)
+        if SimulatorConversation.enabled {
+            _model = StateObject(wrappedValue: SimulatorConversation.makeModel())
+            return
+        }
+        #endif
+        let store = TranslationStore()
+        _model = StateObject(wrappedValue: TranslationViewModel(store: store))
     }
+
     var body: some Scene {
         WindowGroup {
-            if let store { RootView(store: store).preferredColorScheme(.light) }
-            else {
-                ContentUnavailableView("Let’s try again", systemImage: "externaldrive.badge.exclamationmark", description: Text(startupError ?? "The learning record is unavailable."))
-                    .preferredColorScheme(.light)
+            RootView(model: model) { request in
+                #if DEBUG && targetEnvironment(simulator)
+                if SimulatorConversation.enabled {
+                    Color.clear.task { model.finishDeviceRequest(request, result: SimulatorConversation.translation(for: request)) }
+                } else { systemJob(request) }
+                #else
+                systemJob(request)
+                #endif
             }
         }
+    }
+
+    @ViewBuilder private func systemJob(_ request: DeviceTranslationRequest) -> some View {
+        if #available(iOS 18.0, *) { DeviceTranslationJob(request: request, finish: model.finishDeviceRequest) }
     }
 }

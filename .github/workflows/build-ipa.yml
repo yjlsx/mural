@@ -1,0 +1,13 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/checks.yml
+    with:
+      package_unsigned_ipa: true

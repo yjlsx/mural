@@ -1,0 +1,99 @@
+import SwiftUI
+import MuralCore
+
+struct HelpTopic: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let symbol: String
+    let points: [String]
+
+    static let all: [HelpTopic] = [
+        HelpTopic(id: "start", title: "开始第一段", symbol: "mic", points: [
+            "点底部的「说话」，看到「现在可以说话了」再开口；说完点「结束说话」，译文显示在这一段原文的上方。",
+            "不方便开口时，点底部的键盘图标输入文字，再点「翻译」。打字不需要麦克风权限。",
+            "会话开头的一行小字说明翻译在本机进行，还是把原文发往哪个接口，开口前可以先核对。",
+        ]),
+        HelpTopic(id: "languages", title: "选择语言和方向", symbol: "globe", points: [
+            "翻译页顶部的「原文语言」和「目标语言」可以分别点开，选中即生效；两种语言都明确时，中间的箭头可以交换方向。",
+            "字号较大或正在打字时，这些操作收在左上角的「翻译方向」里。",
+            "麦克风要听哪种语言，可以在原文语言页的「麦克风语言」里单独指定。",
+        ]),
+        HelpTopic(id: "service", title: "本机翻译和自选接口", symbol: "slider.horizontal.3", points: [
+            "iOS 18 或更新版本可以把「设置」里的「翻译方式」选为「本机翻译」：无需账号或 Key，首次使用按系统提示下载语言包。",
+            "选「自选接口」时，原文直接发往你填写并确认过的地址，可能产生费用。Key 只保存在这台 iPhone 的钥匙串里。",
+            "出门前可以在「设置」的「会话语言包」里检查说话和回复两个方向的语言包；下载需要联网。",
+        ]),
+        HelpTopic(id: "playback", title: "听译文", symbol: "speaker.wave.2", points: [
+            "点一段右下角的喇叭朗读这一段，再点一次停止。",
+            "想慢慢再听一遍，长按喇叭，或点「更多本段操作」，选「慢速朗读本段」。只影响这一次。",
+            "在「设置」的「朗读」里可以开关「自动朗读完整译文」、调整语速，也可以点「按语言选择声音」。",
+            "喇叭没出声时先看这一段旁边的提示。缺少朗读声音时，到 iPhone 的「设置 → 辅助功能」下载对应语言的声音，回来再点同一段的喇叭，不用重新翻译。",
+        ]),
+        HelpTopic(id: "present", title: "给对方看和接话", symbol: "arrow.up.left.and.arrow.down.right", points: [
+            "点喇叭旁的放大图标，对方只看到这一段的大字译文，看不到原文和前后的对话。",
+            "对方可以在大字页直接听、慢听，也可以用自己的语言说话或打字回复。",
+            "卡片左下角的回复按钮可以直接听对方说下一句，回复会单独成为一段。",
+        ]),
+        HelpTopic(id: "history", title: "历史和收藏", symbol: "clock.arrow.circlepath", points: [
+            "译好的句子默认保存在本机的「历史」里，最多 \(TranslationHistoryFile.limit) 条。点星标收藏的句子不会被新译文挤掉。",
+            "在历史里可以搜索原文或译文、重听、放大给对方看，也可以点「放回翻译框」接着修改。",
+            "不想保存时，到「设置 → 隐私与数据」关闭「保存翻译历史」，新译文只留在当前会话。",
+            "收藏的常用句可以在「隐私与数据」里导出成文本带走。",
+        ]),
+        HelpTopic(id: "privacy", title: "数据去了哪里", symbol: "lock", points: [
+            "Mural 没有账号，也没有自己的服务器。历史只存在这台 iPhone 上，Key 存在钥匙串里。",
+            "使用自选接口时，原文会发往你授权的地址；系统语音识别可能把音频发送给 Apple。Mural 不保存录音。",
+            "复制的原文和译文只写入本机剪贴板，10 分钟后过期。",
+        ]),
+        HelpTopic(id: "trouble", title: "遇到问题时", symbol: "wrench.and.screwdriver", points: [
+            "点「说话」后提示没有权限：到 iPhone 的「设置」里允许 Mural 使用麦克风和语音识别，或者先改用键盘。",
+            "翻译失败时，原文会留在会话里。按提示核对网络或接口后点「重试本段」，不用重新输入。",
+            "原文超过 \(TranslationConfiguration.maximumInputCharacters.formatted()) 字时，点「拆成两段」，核对后分别翻译。",
+            "历史打不开时先不要清空：解锁 iPhone 后点「重新读取历史」；仍然失败，就到「隐私与数据」预览并导出还能读取的记录。",
+        ]),
+    ]
+}
+
+struct HelpView: View {
+    @State private var expanded: Set<String> = [HelpTopic.all[0].id]
+
+    var body: some View {
+        List {
+            ForEach(HelpTopic.all) { topic in
+                let open = expanded.contains(topic.id)
+                Section {
+                    Button {
+                        if open { expanded.remove(topic.id) } else { expanded.insert(topic.id) }
+                    } label: {
+                        HStack {
+                            Label(topic.title, systemImage: topic.symbol).font(.headline)
+                            Spacer(minLength: 8)
+                            Image(systemName: open ? "chevron.up" : "chevron.down")
+                                .muralSymbolSwap(open)
+                                .font(.footnote).foregroundStyle(MuralColor.secondary).accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 28)
+                        .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(MuralColor.ink)
+                    .accessibilityValue(open ? "已展开" : "已收起")
+                    .accessibilityHint(open ? "收起这一节" : "展开这一节")
+                    .accessibilityIdentifier("help-topic-\(topic.id)")
+                    if open {
+                        ForEach(topic.points, id: \.self) { point in
+                            Text(verbatim: point).font(.subheadline).accessibilityIdentifier("help-point")
+                        }
+                    }
+                }
+            }
+            .muralListRows()
+            Section {
+                Text("这些说明保存在应用里，不联网也能查看。")
+                    .font(.footnote).foregroundStyle(MuralColor.secondary)
+            }
+            .listRowBackground(Color.clear)
+        }
+        .muralListSurface()
+        .navigationTitle("使用帮助").navigationBarTitleDisplayMode(.inline)
+    }
+}

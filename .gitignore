@@ -16,28 +16,8 @@ Config/Local.xcconfig
 *.xcresult/
 *.ipa
 *.dSYM/
-verification/*.log
-verification/*.zip
-verification/*.png
-release/private/
-release/screenshots/en-US/originals/
-site/.openai/hosting.json
-
-# Local planning and generated review artifacts are outside the public source release.
-plan/
-verification/*.json
-marketing/screenshots/*.zip
-marketing/demo/
 .swiftpm/
-node_modules/
 __pycache__/
 *.py[cod]
-
-# Android local tooling, build outputs and private signing material
-apps/android/.gradle/
-apps/android/.kotlin/
-apps/android/**/build/
-apps/android/local.properties
-apps/android/.idea/
 *.jks
 *.keystore

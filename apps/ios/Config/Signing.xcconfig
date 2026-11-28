@@ -1,3 +1,6 @@
-// The optional file keeps personal signing settings out of the public project.
-#include "ManagedAccounts.xcconfig"
+// Personal signing settings stay in the ignored Local.xcconfig file.
+MURAL_BUNDLE_ID = com.example.mural
+MURAL_BUILD_NUMBER = 2
+MURAL_PRIVACY_URL =
+MURAL_SUPPORT_URL =
 #include? "Local.xcconfig"

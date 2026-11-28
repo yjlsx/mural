@@ -1,26 +1,86 @@
 import Foundation
 import SwiftData
-import Security
 import Observation
 import MuralCore
 
 @Model final class StoredArchive {
+    static let documentKey = "mural-v1"
     @Attribute(.unique) var key: String
     var payload: Data
-    init(payload: Data) { key = "mural-v1"; self.payload = payload }
+    init(payload: Data) { key = Self.documentKey; self.payload = payload }
+}
+
+struct LegacyLearningArchive {
+    let storeURL: URL
+    let backupURL: URL
+
+    static var local: Self {
+        Self(storeURL: ModelConfiguration(isStoredInMemoryOnly: false, cloudKitDatabase: .none).url,
+             backupURL: URL.applicationSupportDirectory.appendingPathComponent("Mural", isDirectory: true)
+                .appendingPathComponent("before-language-modules.json"))
+    }
+
+    private var documents: FetchDescriptor<StoredArchive> {
+        let key = StoredArchive.documentKey
+        return FetchDescriptor(predicate: #Predicate<StoredArchive> { $0.key == key })
+    }
+
+    private func existingContext(allowsSave: Bool) throws -> ModelContext? {
+        do { _ = try FileManager.default.attributesOfItem(atPath: storeURL.path) }
+        catch let error as CocoaError where [.fileReadNoSuchFile, .fileNoSuchFile].contains(error.code) { return nil }
+        let configuration = ModelConfiguration(url: storeURL, allowsSave: allowsSave, cloudKitDatabase: .none)
+        let container = try ModelContainer(for: StoredArchive.self, configurations: configuration)
+        return ModelContext(container)
+    }
+
+    func exportData() throws -> Data? {
+        guard let context = try existingContext(allowsSave: false), let document = try context.fetch(documents).first else { return nil }
+        return try Archive.decode(document.payload).encoded()
+    }
+
+    func erase() throws {
+        if let context = try existingContext(allowsSave: true) {
+            for document in try context.fetch(documents) { context.delete(document) }
+            if context.hasChanges { try context.save() }
+        }
+        do {
+            let attributes = try FileManager.default.attributesOfItem(atPath: backupURL.path)
+            guard attributes[.type] as? FileAttributeType == .typeRegular else { throw CocoaError(.fileWriteUnknown) }
+            try FileManager.default.removeItem(at: backupURL)
+        } catch let error as CocoaError where [.fileReadNoSuchFile, .fileNoSuchFile].contains(error.code) { return }
+    }
 }
 
 @MainActor @Observable final class LearningStore {
+    static let legacySettingsKey = "learning.api-configuration.v1"
     private(set) var archive = Archive()
     var error: String?
     @ObservationIgnored var onSessionInvalidation: ((UUID) -> Void)?
+    @ObservationIgnored private var finalAssessments: [UUID: FinalAssessmentQueue] = [:]
+
+    func submitFinalAssessment(_ session: SessionRecord, onSaved: @escaping (SessionRecord) -> Void = { _ in }, assess: @escaping (SessionRecord, Passage) async throws -> FinalAssessmentResult) {
+        guard finalAssessments[session.id] == nil else { return }
+        let queue = FinalAssessmentQueue(assess: assess)
+        queue.onResult = { [weak self] result in
+            guard let self, let updated = result.applying(to: self.sessions.first(where: { $0.id == result.sessionID })) else { return }
+            self.save(updated)
+            if self.error == nil { onSaved(updated) }
+        }
+        queue.onSettled = { [weak self] id in self?.finalAssessments.removeValue(forKey: id) }
+        if queue.submit(session) { finalAssessments[session.id] = queue }
+    }
+
+    private func invalidateSession(_ id: UUID) {
+        finalAssessments[id]?.cancel(id)
+        onSessionInvalidation?(id)
+    }
     let container: ModelContainer
     private var document: StoredArchive
+    @ObservationIgnored private let saveContext: (ModelContext) throws -> Void
     private let migrationBackupURL: URL?
-    init(inMemory: Bool = false) throws {
-        migrationBackupURL = inMemory ? nil : URL.applicationSupportDirectory
-            .appendingPathComponent("Mural", isDirectory: true)
-            .appendingPathComponent("before-language-modules.json")
+    init(inMemory: Bool = false, saveContext: @escaping (ModelContext) throws -> Void = { try $0.save() }) throws {
+        self.saveContext = saveContext
+        migrationBackupURL = inMemory ? nil : LegacyLearningArchive.local.backupURL
         container = try ModelContainer(for: StoredArchive.self, configurations: ModelConfiguration(isStoredInMemoryOnly: inMemory, cloudKitDatabase: .none))
         let context = container.mainContext
         if let existing = try context.fetch(FetchDescriptor<StoredArchive>()).first {
@@ -40,7 +100,16 @@ import MuralCore
         } else {
             document = StoredArchive(payload: try Archive().encoded()); context.insert(document)
         }
-        persist()
+        // Initialization must fail visibly rather than hand out an unsaved archive.
+        // The caller displays a retry screen and never replaces an unreadable store.
+        let previousPayload = document.payload
+        do {
+            document.payload = try archive.encoded()
+            try saveContext(context)
+        } catch {
+            document.payload = previousPayload
+            throw error
+        }
     }
     var preferences: Preferences { archive.preferences }
     var language: LanguageModule { LanguageRegistry.module(for: preferences.learningLanguageID)! }
@@ -57,7 +126,10 @@ import MuralCore
         else { archive.sessions.append(session) }
         persist()
     }
-    func deleteSession(_ id: UUID) { onSessionInvalidation?(id); archive.sessions.removeAll { $0.id == id }; persist() }
+    func deleteSession(_ id: UUID) {
+        archive.sessions.removeAll { $0.id == id }
+        if persist() { invalidateSession(id) }
+    }
     func hideWord(_ id: String) { archive.preferences.hiddenWords.append(id); persist() }
     func correctPassage(sessionID: UUID, passageID: String, text: String) {
         guard let index = archive.sessions.firstIndex(where: { $0.id == sessionID }),
@@ -65,66 +137,48 @@ import MuralCore
         for (offset, fragment) in passage.fragments.enumerated() {
             archive.sessions[index].correctFragment(id: fragment.id, text: offset == 0 ? String(text.prefix(10_000)) : "")
         }
-        onSessionInvalidation?(sessionID)
-        persist()
+        if persist() { invalidateSession(sessionID) }
     }
     func deleteAll() {
+        let ids = archive.sessions.map { $0.id }
+        archive.sessions = []
+        archive.preferences = Preferences()
+        guard persist() else { return }
+        ids.forEach { invalidateSession($0) }
         if let migrationBackupURL {
             do { try FileManager.default.removeItem(at: migrationBackupURL) }
-            catch CocoaError.fileNoSuchFile { /* Most installations have no migration backup. */ }
-            catch {
-                self.error = "Mural couldn’t delete the older learning backup. Your conversations are still here. Please try again."
-                return
-            }
+            catch CocoaError.fileNoSuchFile { return }
+            catch { self.error = "学习记录已从应用移除，但无法删除旧版学习备份。请重试。" }
         }
-        archive.sessions.forEach { onSessionInvalidation?($0.id) }
-        archive.sessions = []; archive.preferences.hiddenWords = []; persist()
     }
     func exportData() throws -> Data { try archive.encoded() }
     func importData(_ data: Data) throws {
         let imported = try Archive.decode(data)
-        archive = try archive.merging(imported)
-        persist()
+        let merged = try archive.merging(imported)
+        let payload = try merged.encoded()
+        let previousPayload = document.payload
+        do {
+            document.payload = payload
+            try saveContext(container.mainContext)
+            archive = merged
+            error = nil
+        } catch {
+            document.payload = previousPayload
+            self.error = "导入未保存，原学习档案保持不变。请重试。"
+            throw error
+        }
     }
-    private func persist() {
-        do { document.payload = try archive.encoded(); try container.mainContext.save(); error = nil }
-        catch { self.error = "Mural couldn’t save your progress. Please export a backup and try again." }
-    }
-}
-
-enum CredentialStore {
-    private static let service = "no.william.mural.openai"
-    private static var query: [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "owner", kSecAttrSynchronizable as String: false] }
-    static func read() -> String? {
-        var q = query; q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-    static var hasKey: Bool { read() != nil }
-    static func save(_ key: String) throws {
-        let value = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard value.hasPrefix("sk-"), value.count >= 20, !value.contains(where: \.isWhitespace) else { throw KeyError.invalid }
-        let data = Data(value.utf8)
-        let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if status == errSecItemNotFound {
-            var q = query; q[kSecValueData as String] = data
-            q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw KeyError.save }
-        } else if status != errSecSuccess { throw KeyError.save }
-    }
-    static func delete() throws {
-        let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw KeyError.remove }
-    }
-    enum KeyError: LocalizedError {
-        case invalid, save, remove
-        var errorDescription: String? {
-            switch self {
-            case .invalid: "Enter a valid OpenAI API key."
-            case .save: "The key couldn’t be saved to this device’s Keychain."
-            case .remove: "The key couldn’t be removed. Unlock this iPhone and try again."
-            }
+    @discardableResult private func persist() -> Bool {
+        let previousPayload = document.payload
+        do { document.payload = try archive.encoded(); try saveContext(container.mainContext); error = nil; return true }
+        catch {
+            // Restore both representations so failed changes cannot be autosaved later
+            // or mistaken for persisted consent/progress by the UI.
+            document.payload = previousPayload
+            if let saved = try? Archive.decode(previousPayload) { archive = saved }
+            self.error = "无法保存学习进度，本次修改未生效。请重试。"
+            return false
         }
     }
 }
+

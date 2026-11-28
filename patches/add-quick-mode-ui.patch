@@ -1,0 +1,98 @@
+diff --git a/apps/ios/App/LibraryViews.swift b/apps/ios/App/LibraryViews.swift
+index 1234567..abcdefg 100644
+--- a/apps/ios/App/LibraryViews.swift
++++ b/apps/ios/App/LibraryViews.swift
+@@ -96,10 +96,27 @@ struct SettingsView: View {
+     @State private var hasKey = false
+     @State private var message: String?
+     @State private var showKey = false
++    @State private var useQuickMode = true
+ 
+     var body: some View {
+         NavigationStack {
+             Form {
++                Section {
++                    Toggle("快速模式", isOn: Binding(
++                        get: { model.configuration.useQuickMode },
++                        set: { value in
++                            model.updateConfiguration { $0.useQuickMode = value }
++                            useQuickMode = value
++                        }
++                    ))
++                } header: {
++                    Text("使用模式")
++                } footer: {
++                    Text(useQuickMode ?
++                        "快速模式使用免费的翻译代理服务，无需配置 API Key，适合出国旅行等临时使用场景。关闭后可自定义接口和模型。" :
++                        "高级模式允许配置自己的 OpenAI 或兼容服务接口，需要提供 API Key。")
++                }
++
+                 Section {
+                     TextField("https://api.openai.com/v1", text: configBinding(\.baseURL))
+                         .textInputAutocapitalization(.never)
+@@ -107,10 +124,12 @@ struct SettingsView: View {
+                         .keyboardType(.URL)
+                         .accessibilityIdentifier("base-url")
++                        .disabled(useQuickMode)
+                     TextField("模型名称，例如 gpt-4o-mini", text: configBinding(\.model))
+                         .textInputAutocapitalization(.never)
+                         .autocorrectionDisabled()
+                         .accessibilityIdentifier("model-name")
++                        .disabled(useQuickMode)
+                     HStack(spacing: 8) {
+                         Image(systemName: model.configuration.isValid ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                             .foregroundStyle(model.configuration.isValid ? .green : .orange)
+@@ -120,7 +139,9 @@ struct SettingsView: View {
+                 } header: {
+                     Text("接口配置")
+                 } footer: {
+-                    Text("Base URL 填写服务的根地址，例如 https://api.openai.com/v1。应用会自动请求 /chat/completions，也兼容常见的 OpenAI 格式服务。")
++                    Text(useQuickMode ?
++                        "快速模式下使用默认配置，无需手动设置。" :
++                        "Base URL 填写服务的根地址，例如 https://api.openai.com/v1。应用会自动请求 /chat/completions，也兼容常见的 OpenAI 格式服务。")
+                 }
+ 
+                 Section {
+@@ -134,11 +155,13 @@ struct SettingsView: View {
+                     .autocorrectionDisabled()
+                     .privacySensitive()
+                     .accessibilityIdentifier("api-key")
++                    .disabled(useQuickMode)
+                     HStack {
+                         Button(showKey ? "隐藏 Key" : "显示 Key") { showKey.toggle() }
++                            .disabled(useQuickMode)
+                         Spacer()
+                         Button(hasKey ? "更新 Key" : "保存 Key") { saveKey() }
+-                            .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
++                            .disabled(useQuickMode || apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                     }
+                     if hasKey {
+                         Button("删除已保存的 Key", role: .destructive) {
+@@ -146,11 +169,14 @@ struct SettingsView: View {
+                             catch { message = error.localizedDescription }
+                         }
++                        .disabled(useQuickMode)
+                     }
+                     if let message { Text(message).font(.footnote).foregroundStyle(MuralColor.secondary) }
+                 } header: {
+                     Text("API Key")
+                 } footer: {
+-                    Text("Key 只保存在本机钥匙串中，不会写入翻译历史或备份文件。")
++                    Text(useQuickMode ?
++                        "快速模式下无需配置 API Key。" :
++                        "Key 只保存在本机钥匙串中，不会写入翻译历史或备份文件。")
+                 }
+ 
+                 Section {
+@@ -176,7 +202,10 @@ struct SettingsView: View {
+             .navigationBarTitleDisplayMode(.inline)
+             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+         }
+-        .onAppear { hasKey = model.hasTranslationKey }
++        .onAppear {
++            hasKey = model.hasTranslationKey
++            useQuickMode = model.configuration.useQuickMode
++        }
+     }
+ 
+     private func configBinding(_ keyPath: WritableKeyPath<TranslationConfiguration, String>) -> Binding<String> {

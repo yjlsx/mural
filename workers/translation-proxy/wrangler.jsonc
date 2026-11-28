@@ -1,0 +1,10 @@
+name = "mural-translation-proxy"
+compatibility_date = "2026-11-01"
+main = "src/index.ts"
+
+[observability]
+enabled = true
+
+# 环境变量在部署时通过 wrangler secret put 设置
+# wrangler secret put OPENAI_API_KEY
+# wrangler secret put DEEPL_API_KEY (可选)

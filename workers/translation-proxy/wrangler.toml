@@ -1,0 +1,36 @@
+# Cloudflare Workers 配置文件
+
+name = "mural-translation-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+# 环境变量（通过 wrangler secret put 设置）
+# OPENAI_API_KEY
+# DEEPL_API_KEY (可选)
+
+[observability]
+enabled = true
+
+# 开发环境配置
+[env.dev]
+name = "mural-translation-proxy-dev"
+
+# 生产环境配置
+[env.production]
+name = "mural-translation-proxy"
+
+# 触发器配置（可选，用于 Cron 定时任务）
+# [triggers]
+# crons = ["0 */6 * * *"]  # 每6小时清理一次缓存
+
+# KV 命名空间（可选，用于持久化缓存）
+# [[kv_namespaces]]
+# binding = "TRANSLATIONS"
+# id = "your-kv-namespace-id"
+# preview_id = "your-preview-kv-namespace-id"
+
+# R2 存储（可选，用于日志或数据存储）
+# [[r2_buckets]]
+# binding = "LOGS"
+# bucket_name = "mural-logs"
+# preview_bucket_name = "mural-logs-preview"

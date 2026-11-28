@@ -28,6 +28,7 @@ public struct FinalAssessmentResult: Sendable {
 /// Finishes the latest unassessed user passage without owning the visible conversation.
 @MainActor public final class FinalAssessmentQueue {
     public var onResult: ((FinalAssessmentResult) -> Void)?
+    public var onSettled: ((UUID) -> Void)?
     private let assess: (SessionRecord, Passage) async throws -> FinalAssessmentResult
     private let timeout: TimeInterval
     private struct Job: Sendable {
@@ -51,13 +52,15 @@ public struct FinalAssessmentResult: Sendable {
         let request = Task { [weak self] in
             do {
                 let result = try await assess(session, passage)
-                guard !Task.isCancelled, let self, let job = self.jobs[session.id], job.token == token,
-                      Date() <= job.deadline, result.sessionID == session.id, result.languageID == session.languageID else { return }
+                guard !Task.isCancelled, let self, let job = self.jobs[session.id], job.token == token else { return }
                 self.jobs.removeValue(forKey: session.id)?.timer.cancel()
+                defer { self.onSettled?(session.id) }
+                guard Date() <= job.deadline, result.sessionID == session.id, result.languageID == session.languageID else { return }
                 self.onResult?(result)
             } catch {
                 guard let self, self.jobs[session.id]?.token == token else { return }
                 self.jobs.removeValue(forKey: session.id)?.timer.cancel()
+                self.onSettled?(session.id)
             }
         }
         let timer = Task { [weak self, timeout] in
@@ -72,5 +75,6 @@ public struct FinalAssessmentResult: Sendable {
     public func cancel(_ id: UUID) {
         guard let job = jobs.removeValue(forKey: id) else { return }
         job.request.cancel(); job.timer.cancel()
+        onSettled?(id)
     }
 }

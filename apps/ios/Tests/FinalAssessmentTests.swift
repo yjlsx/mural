@@ -2,6 +2,53 @@ import XCTest
 @testable import MuralCore
 
 @MainActor final class FinalAssessmentTests: XCTestCase {
+    func testSettledCallbackRunsOnceAfterSuccess() async {
+        let session = ended(), provider = Provider()
+        let queue = FinalAssessmentQueue(assess: provider.assess)
+        var settled: [UUID] = []
+        var delivered = false
+        queue.onResult = { _ in delivered = true }
+        queue.onSettled = { id in
+            XCTAssertTrue(delivered)
+            settled.append(id)
+        }
+        queue.submit(session)
+        await waitUntil { provider.pending.count == 1 }
+        provider.finish()
+        await waitUntil { settled.count == 1 }
+        queue.cancel(session.id)
+        XCTAssertEqual(settled, [session.id])
+        XCTAssertFalse(queue.isPending(session.id))
+    }
+
+    func testSettledCallbackRunsOnceForCancellationAndLateResponse() async {
+        let session = ended(), provider = Provider()
+        let queue = FinalAssessmentQueue(assess: provider.assess)
+        var settled: [UUID] = []
+        queue.onSettled = { settled.append($0) }
+        queue.onResult = { _ in XCTFail("Cancelled result was delivered") }
+        queue.submit(session)
+        await waitUntil { provider.pending.count == 1 }
+        queue.cancel(session.id)
+        queue.cancel(session.id)
+        provider.finish()
+        try? await Task.sleep(for: .milliseconds(5))
+        XCTAssertEqual(settled, [session.id])
+    }
+
+    func testSettledCallbackRunsOnProviderFailure() async {
+        enum Failure: Error { case unavailable }
+        let session = ended()
+        let queue = FinalAssessmentQueue { _, _ in throw Failure.unavailable }
+        var settled: [UUID] = []
+        queue.onSettled = { settled.append($0) }
+        queue.onResult = { _ in XCTFail("Failed result was delivered") }
+        queue.submit(session)
+        await waitUntil { !settled.isEmpty }
+        XCTAssertEqual(settled, [session.id])
+        XCTAssertFalse(queue.isPending(session.id))
+    }
+
     @MainActor private final class Provider {
         var pending: [(SessionRecord, Passage, CheckedContinuation<FinalAssessmentResult, Error>)] = []
         func assess(_ session: SessionRecord, _ passage: Passage) async throws -> FinalAssessmentResult {
@@ -16,6 +63,13 @@ import XCTest
                     sourceIDs: passage.fragments.map(\.id), quote: passage.text, language: session.languageID)])
             continuation.resume(returning: FinalAssessmentResult(sessionID: session.id, languageID: session.languageID,
                 assessment: assessment, inputTokens: 100, outputTokens: 20))
+        }
+        func finishWrongLanguage() {
+            let (session, passage, continuation) = pending.removeFirst()
+            let assessment = Assessment(passageID: passage.id, revisionKey: passage.revisionKey, outcome: .success,
+                suggestedLevel: 1, nextGoal: "x", capability: "x", words: [])
+            continuation.resume(returning: FinalAssessmentResult(sessionID: session.id, languageID: "fr",
+                assessment: assessment, inputTokens: 1, outputTokens: 1))
         }
     }
     private func ended(_ languageID: String = "es") -> SessionRecord {
@@ -108,5 +162,18 @@ import XCTest
         XCTAssertFalse(queue.submit(session))
         XCTAssertEqual(session.assessments.count, 1)
         XCTAssertEqual(session.outputTokens, 20)
+    }
+
+    func testRejectedResultClearsThePendingJob() async {
+        let session = ended(), provider = Provider()
+        var received = 0
+        let queue = FinalAssessmentQueue(timeout: 15, assess: provider.assess)
+        queue.onResult = { _ in received += 1 }
+        XCTAssertTrue(queue.submit(session))
+        await waitUntil { provider.pending.count == 1 }
+        provider.finishWrongLanguage()
+        await waitUntil { !queue.isPending(session.id) }
+        XCTAssertEqual(received, 0)
+        XCTAssertTrue(queue.submit(session))
     }
 }
