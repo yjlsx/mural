@@ -213,8 +213,8 @@ public struct TranslationStreamDecoder: Sendable {
             guard let message = delta as? [String: Any] else { throw Failure.malformed }
             text = try Self.visibleText(in: message)
         }
-        if let snapshot = choice["message"] {
-            if snapshot is NSNull {
+        if let message = choice["message"] {
+            if message is NSNull {
                 guard choice["delta"] is [String: Any] else { throw Failure.malformed }
             } else {
                 guard stopped else { throw Failure.incomplete }
