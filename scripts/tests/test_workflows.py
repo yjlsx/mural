@@ -22,12 +22,19 @@ class WorkflowTests(unittest.TestCase):
                 with self.subTest(workflow=name, action=action):
                     self.assertRegex(action, r"^actions/[^@]+@[0-9a-f]{40}$")
 
-    def test_ipa_dispatch_only_calls_the_same_revision_checks(self):
+    def test_ipa_dispatch_runs_a_dedicated_macos_packaging_job(self):
         caller = (ROOT / '.github/workflows/build-ipa.yml').read_text(encoding='utf-8')
         self.assertIn('workflow_dispatch:', caller)
-        self.assertEqual(re.findall(r'^\s+uses:\s*(\S+)', caller, re.MULTILINE), ['./.github/workflows/checks.yml'])
-        self.assertIn('package_unsigned_ipa: true', caller)
-        self.assertNotRegex(caller, r'(?m)^\s+(steps|runs-on|secrets):')
+        self.assertIn('runs-on: macos-26', caller)
+        self.assertIn('timeout-minutes: 40', caller)
+        self.assertNotIn('uses: ./.github/workflows/checks.yml', caller)
+        self.assertIn("swift test --package-path apps/ios", caller)
+        self.assertIn("xcodebuild -project apps/ios/Mural.xcodeproj -scheme Mural -configuration Release", caller)
+        self.assertIn("python3 scripts/check_archive.py \"$CHECK_ARCHIVE\"", caller)
+        self.assertIn('python3 scripts/sign_for_sideload.py "$CHECK_ARCHIVE/Products/Applications/Mural.app"', caller)
+        self.assertIn('python3 "$GITHUB_WORKSPACE/scripts/check_ipa.py" Mural-unsigned.ipa', caller)
+        self.assertIn('name: Mural-unsigned-IPA-${{ github.sha }}-${{ github.run_attempt }}', caller)
+        self.assertNotRegex(caller, r'(?i)secrets\.|\.p12|mobileprovision|security import')
 
     def test_packaging_is_opt_in_and_uses_the_archive_that_passed_checks(self):
         checks = (ROOT / '.github/workflows/checks.yml').read_text(encoding='utf-8')

@@ -6,8 +6,82 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: unsigned-ipa-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
-    uses: ./.github/workflows/checks.yml
-    with:
-      package_unsigned_ipa: true
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      CHECK_ARCHIVE: .build/Mural-check.xcarchive
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Select compatible Xcode
+        run: bash scripts/select_ci_xcode.sh
+
+      - name: Show environment and source revision
+        run: |
+          xcodebuild -version
+          uname -m
+          git log -1 --format='%H %s'
+
+      - name: Python tooling tests
+        run: python3 -m unittest discover -s scripts/tests -v
+
+      - name: Generate Xcode project
+        run: python3 scripts/generate_project.py
+
+      - name: Check generated project drift
+        run: git diff --exit-code -- apps/ios/Mural.xcodeproj
+
+      - name: Swift Core tests
+        run: python3 scripts/report_failures.py --label 'Swift Core tests' -- swift test --package-path apps/ios
+
+      - name: Validate unsigned Release archive layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/report_failures.py --label 'Release archive' -- \
+            xcodebuild -project apps/ios/Mural.xcodeproj -scheme Mural -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$CHECK_ARCHIVE" \
+            CODE_SIGNING_ALLOWED=NO archive
+          python3 scripts/report_failures.py --label 'Release archive layout' -- \
+            python3 scripts/check_archive.py "$CHECK_ARCHIVE"
+
+      - name: Embed keychain entitlements for certificate-free installs
+        run: |
+          python3 scripts/report_failures.py --label 'Sideload signing' -- \
+            python3 scripts/sign_for_sideload.py "$CHECK_ARCHIVE/Products/Applications/Mural.app"
+          python3 scripts/report_failures.py --label 'Signed archive layout' -- \
+            python3 scripts/check_archive.py "$CHECK_ARCHIVE"
+
+      - name: Package validated device app
+        shell: bash
+        run: |
+          set -euo pipefail
+          staging=$(mktemp -d)
+          mkdir "$staging/Payload"
+          ditto "$CHECK_ARCHIVE/Products/Applications/Mural.app" "$staging/Payload/Mural.app"
+          cd "$staging"
+          /usr/bin/zip -qry Mural-unsigned.ipa Payload
+          /usr/bin/unzip -t Mural-unsigned.ipa
+          python3 "$GITHUB_WORKSPACE/scripts/report_failures.py" --label 'IPA contents' -- \
+            python3 "$GITHUB_WORKSPACE/scripts/check_ipa.py" Mural-unsigned.ipa "$GITHUB_WORKSPACE/$CHECK_ARCHIVE"
+          shasum -a 256 Mural-unsigned.ipa > Mural-unsigned.ipa.sha256
+          mv Mural-unsigned.ipa Mural-unsigned.ipa.sha256 "$RUNNER_TEMP/"
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Mural-unsigned-IPA-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/Mural-unsigned.ipa
+            ${{ runner.temp }}/Mural-unsigned.ipa.sha256
+          if-no-files-found: error
+          retention-days: 7
