@@ -60,7 +60,7 @@ xcrun xcresulttool get test-results tests --path Mural-Conversation.xcresult | p
 
 `Checks` 在完整模拟器结果包上执行同一核验。`MuralUITests` 的会话界面场景与 `MuralTests` 的关键生命周期场景（字幕改口、静音超时、长句拆段和音频服务重启）必须分别在对应测试目标通过。缺失、跳过或某次重试失败均不通过，即使计划的汇总结果显示成功。核验失败后，CI 仍会尝试保留原始结果包以便定位。此门槛只证明模拟器替身场景的执行结果，不代替 iPhone 实测。
 
-`Checks` 在 macOS 上运行核心测试、模拟器构建、App/UI 测试及无签名 Release 归档预检。手动运行 `Build unsigned IPA` 会调用同一提交的 `Checks`：必测会话或生命周期场景缺失、跳过或失败，或归档预检不通过，都不产出 IPA。通过时直接从刚验过的设备归档取 `Mural.app`，不再单独编译一次。普通 push/PR 检查不打包 IPA。
+`Checks` 在 macOS 上运行核心测试、模拟器构建、App/UI 测试及无签名 Release 归档预检。手动运行 `Build unsigned IPA` 会调用同一提交的 `Checks`：必测会话或生命周期场景缺失、跳过或失败，或归档预检不通过，都不产出 IPA。通过时直接从刚验过的设备归档取 `Mural.app`，不再单独编译一次。普通 push/PR 检查不打包 IPA。构建或测试失败时，`scripts/report_failures.py` 会把报错的文件位置和最后几十行输出写成注解，显示在该次运行的摘要页；完整输出仍在对应步骤的日志里。
 
 打包前，`scripts/sign_for_sideload.py` 给归档里的 `Mural.app` 加一份不含证书的临时签名（ad hoc），只写入 `application-identifier` 和 `keychain-access-groups` 两项权限声明，取值都是构建出的 Bundle ID；随后对同一归档再跑一次预检。这一步不使用任何证书、描述文件或仓库密钥。原因见[用巨魔安装测试包](#用巨魔安装测试包)。
 
@@ -90,7 +90,7 @@ xcrun xcresulttool get test-results tests --path Mural-Conversation.xcresult | p
 
 以下仅为 Windows 本机能做的检查，下一节是更早一轮的历史记录，其中的数量已过时。
 
-- Python 辅助测试 137 项：133 通过，4 项因需要 Xcode、`codesign` 或 macOS 打包工具而跳过。给测试包写入钥匙串权限声明的那一步只用替身验证过参数和结果比对，真实的 `codesign` 调用要到 macOS 上才会执行。
+- Python 辅助测试 144 项：140 通过，4 项因需要 Xcode、`codesign` 或 macOS 打包工具而跳过。给测试包写入钥匙串权限声明的那一步只用替身验证过参数和结果比对，真实的 `codesign` 调用要到 macOS 上才会执行。
 - 用 tree-sitter 解析 `apps/ios` 下除 `Legacy` 外的 106 个 Swift 文件，没有语法错误。这只说明能被解析，不等于类型检查或编译通过。
 - 重新生成前后 `project.pbxproj` 与共享 scheme 的哈希一致，`git diff --check` 通过。
 - 未运行：Swift Package 测试、`MuralTests`、`MuralUITests`、模拟器构建、Release 归档和真机验收。本工作树里尚未提交的原生测试改动都只写了源码，没有任何一次执行结果；界面改动也没有目视确认。

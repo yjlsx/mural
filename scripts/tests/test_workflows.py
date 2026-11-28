@@ -77,6 +77,26 @@ class WorkflowTests(unittest.TestCase):
         self.assertLess(checks.index(command), checks.index('ditto "$CHECK_ARCHIVE/Products/Applications/Mural.app"'))
         self.assertNotRegex(checks, r'(?i)secrets\.|\.p12|mobileprovision|security import')
 
+    def test_build_and_test_commands_report_their_failures_on_the_run_summary(self):
+        checks = (ROOT / '.github/workflows/checks.yml').read_text(encoding='utf-8')
+        joined = re.sub(r'-- \\\n\s+', '-- ', checks)
+        reported = [
+            "python3 scripts/report_failures.py --label 'Swift Core tests' -- swift test --package-path apps/ios",
+            "python3 scripts/report_failures.py --label 'Simulator build' -- xcodebuild \\",
+            "python3 scripts/report_failures.py --label 'Native and UI tests' -- xcodebuild \\",
+            "python3 scripts/report_failures.py --label 'Required scenarios' -- python3 scripts/check_conversation_results.py",
+            "python3 scripts/report_failures.py --label 'Release archive' -- xcodebuild -project",
+            "python3 scripts/report_failures.py --label 'Release archive layout' -- python3 scripts/check_archive.py",
+            "python3 scripts/report_failures.py --label 'Sideload signing' -- python3 scripts/sign_for_sideload.py",
+            "python3 scripts/report_failures.py --label 'Signed archive layout' -- python3 scripts/check_archive.py",
+            'python3 "$GITHUB_WORKSPACE/scripts/report_failures.py" --label \'IPA contents\' -- python3 "$GITHUB_WORKSPACE/scripts/check_ipa.py"',
+        ]
+        for command in reported:
+            with self.subTest(command=command):
+                self.assertEqual(joined.count(command), 1)
+        self.assertEqual(len(re.findall(r'xcodebuild (?:\\|-project)', joined)), 3)
+        self.assertEqual(len(re.findall(r'scripts/check_\w+\.py"? ', joined)), 4)
+
 
 if __name__ == "__main__":
     unittest.main()
