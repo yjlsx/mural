@@ -862,7 +862,9 @@ final class SpokenConversationTests: XCTestCase {
         app.tabBars.buttons["历史"].tap()
         let reopen = app.buttons["history-empty-privacy"]
         XCTAssertTrue(reopen.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["history-empty-start"].exists)
+        let startWithoutHistory = app.buttons["history-empty-start"]
+        XCTAssertTrue(startWithoutHistory.exists)
+        XCTAssertTrue(startWithoutHistory.isHittable)
         reopen.tap()
         XCTAssertTrue(app.switches["保存翻译历史"].waitForExistence(timeout: 5))
         app.navigationBars["隐私与数据"].buttons.firstMatch.tap()

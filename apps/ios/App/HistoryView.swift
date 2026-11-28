@@ -384,14 +384,19 @@ struct HistoryView: View {
                 Button("查看全部历史") { favoritesOnly = false }
                     .accessibilityIdentifier("history-empty-show-all")
             }
-        } else if store.keepsHistory {
-            Button("去翻译一句", action: startTranslating)
-                .accessibilityHint("回到翻译页，不会打开麦克风")
-                .accessibilityIdentifier("history-empty-start")
         } else if !store.needsHistoryPreferenceReview {
-            NavigationLink("前往隐私与数据") { PrivacyView(store: store) }
-                .accessibilityHint("可在那里重新开启保存翻译历史")
-                .accessibilityIdentifier("history-empty-privacy")
+            VStack(spacing: 8) {
+                Button("去翻译一句", action: startTranslating)
+                    .buttonStyle(.borderedProminent).tint(MuralColor.orange).foregroundStyle(MuralColor.actionText)
+                    .accessibilityHint(store.keepsHistory ? "回到翻译页，不会打开麦克风" : "回到翻译页；当前关闭历史保存，不会打开麦克风")
+                    .accessibilityIdentifier("history-empty-start")
+                if !store.keepsHistory {
+                    NavigationLink("前往隐私与数据") { PrivacyView(store: store) }
+                        .buttonStyle(.bordered)
+                        .accessibilityHint("可在那里重新开启保存翻译历史")
+                        .accessibilityIdentifier("history-empty-privacy")
+                }
+            }
         }
     }
 
