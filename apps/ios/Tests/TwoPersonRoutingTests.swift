@@ -28,4 +28,12 @@ final class TwoPersonRoutingTests: XCTestCase {
         XCTAssertFalse(TwoPersonPreferences(speakerALanguage: "中文", speakerBLanguage: "中文").isValid)
         XCTAssertFalse(TwoPersonPreferences(speakerBLanguage: "unsupported").isValid)
     }
+
+    func testReplyDirectionFromTitles() {
+        let direction = ReplyDirection(sourceTitle: "中文", targetTitle: "英语")
+        XCTAssertEqual(direction?.source, .zh)
+        XCTAssertEqual(direction?.target, .en)
+        XCTAssertNil(ReplyDirection(sourceTitle: "中文", targetTitle: "中文"))
+        XCTAssertNil(ReplyDirection(sourceTitle: "自动识别", targetTitle: "中文"))
+    }
 }

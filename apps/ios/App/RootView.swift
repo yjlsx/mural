@@ -30,6 +30,15 @@ struct RootView<TranslationJob: View>: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
+                            Button { model.updateSpeechPreferences { $0.autoSpeak.toggle() } } label: {
+                                Image(systemName: model.speechPreferences.autoSpeak ? "speaker.wave.2.fill" : "speaker.slash")
+                                    .muralSymbolSwap(model.speechPreferences.autoSpeak)
+                            }
+                            .accessibilityLabel("自动朗读译文")
+                            .accessibilityValue(model.speechPreferences.autoSpeak ? "已开启" : "已关闭")
+                            .accessibilityIdentifier("quick-auto-speak")
+                        }
+                        ToolbarItem(placement: .topBarTrailing) {
                             Button { showingSettings = true } label: { Image(systemName: "slider.horizontal.3") }
                                 .accessibilityLabel("设置")
                         }
@@ -102,6 +111,7 @@ struct TranslationView: View {
     @State private var showingParkedDrafts = false
     @State private var draftPendingDiscard: ConversationDraft?
     @State private var followsNewest = true
+    @State private var showingQuickMicSheet = false
     @FocusState private var editingText: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
@@ -128,22 +138,27 @@ struct TranslationView: View {
     var body: some View {
         let needsSetup = model.needsProviderSetup
         VStack(spacing: 8) {
-            HStack(spacing: 12) {
-                languageButton(.source)
-                Button { model.swapLanguages() } label: {
-                    Image(systemName: "arrow.2.squarepath")
-                        .font(.subheadline.weight(.semibold))
-                        .muralIconTarget()
-                        .background(MuralColor.butter, in: Circle())
+            if !compactLanguageControls {
+                VStack(spacing: 8) {
+                    HStack(spacing: 12) {
+                        languageButton(.source)
+                        Button { model.swapLanguages() } label: {
+                            Image(systemName: "arrow.2.squarepath")
+                                .font(.subheadline.weight(.semibold))
+                                .muralIconTarget()
+                                .background(MuralColor.butter, in: Circle())
+                        }
+                        .accessibilityLabel("交换语言")
+                        .accessibilityIdentifier("swap-languages")
+                        .buttonStyle(.plain)
+                        .disabled(model.configuration.sourceLanguage == "自动识别")
+                        languageButton(.target)
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(MuralColor.secondary)
+                    if !showingTextInput && model.speechPhase == .idle { quickLanguageStrip }
                 }
-                .accessibilityLabel("交换语言")
-                .accessibilityIdentifier("swap-languages")
-                .buttonStyle(.plain)
-                .disabled(model.configuration.sourceLanguage == "自动识别")
-                languageButton(.target)
             }
-            .font(.subheadline)
-            .foregroundStyle(MuralColor.secondary)
 
             conversation
             if model.speechPhase == .idle && showingTextInput && !model.isTranslating { sourcePanel }
@@ -172,7 +187,24 @@ struct TranslationView: View {
                     Label(replyControls.finishing, systemImage: "mic.slash")
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .accessibilityIdentifier("speech-finishing")
-                } else { listeningButton }
+                } else {
+                    listeningButton
+                    if !compactLanguageControls && !showingTextInput && !needsSetup && !model.isTranslating &&
+                        model.speechPhase == .idle && !model.microphoneMatchesTarget && model.microphoneLocale != nil,
+                       let reverse = ReplyDirection(sourceTitle: model.configuration.targetLanguage, targetTitle: model.configuration.sourceLanguage) {
+                        Button {
+                            requestRecording(reply: reverse)
+                        } label: {
+                            Label("对方说 · \(reverse.source.title)", systemImage: "person.wave.2")
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                        .buttonStyle(MuralActionButtonStyle(emphasis: .quiet))
+                        .accessibilityLabel("对方说 · \(reverse.source.title)")
+                        .accessibilityHint("开始听\(reverse.source.title)，译成\(reverse.target.title)")
+                        .accessibilityIdentifier("reverse-listen-button")
+                    }
+                }
             }
             if !model.usesSystemTranslation, !needsSetup, let destination = model.configuration.endpointURL, let host = destination.host {
                 let mode = model.providerSpeechMode?.rawValue ?? "选择字幕模式"
@@ -199,18 +231,23 @@ struct TranslationView: View {
             Text("接收地址：\(request.endpoint.absoluteString)\n\n边说边译会分次发送临时原文，服务商可能逐次计费。仅翻译定稿只发送完整语句。语音识别音频可能由 Apple 处理。")
         }
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Menu {
-                    Button("原文语言：\(selectedLanguage(.source))") { chooseLanguage(.source) }
-                    Button("目标语言：\(selectedLanguage(.target))") { chooseLanguage(.target) }
-                } label: { Label("翻译方向", systemImage: "globe") }
-                .accessibilityLabel("翻译方向").accessibilityValue(languageDirection)
-                .accessibilityIdentifier("language-menu")
-            }
-            ToolbarItem(placement: .topBarLeading) { 
-                Button("交换语言") { model.swapLanguages() }
-                    .accessibilityIdentifier("swap-languages")
-                    .disabled(model.configuration.sourceLanguage == "自动识别")
+            if compactLanguageControls {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Button("原文语言：\(selectedLanguage(.source))") { chooseLanguage(.source) }
+                        Button("目标语言：\(selectedLanguage(.target))") { chooseLanguage(.target) }
+                        Button("交换语言") { model.swapLanguages() }
+                            .disabled(model.configuration.sourceLanguage == "自动识别")
+                        Section("常用互译") {
+                            Button("中 ↔ 英") { applyLanguagePair(source: "中文", target: "英语", bidirectional: true) }
+                            Button("中 ↔ 日") { applyLanguagePair(source: "中文", target: "日语", bidirectional: true) }
+                            Button("中 ↔ 韩") { applyLanguagePair(source: "中文", target: "韩语", bidirectional: true) }
+                            Button("自动 → 中") { applyLanguagePair(source: "自动识别", target: "中文", bidirectional: false) }
+                        }
+                    } label: { Label("翻译方向", systemImage: "globe") }
+                    .accessibilityLabel("翻译方向").accessibilityValue(languageDirection)
+                    .accessibilityIdentifier("language-direction")
+                }
             }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -235,6 +272,20 @@ struct TranslationView: View {
                 }
                 languageSide = nil
             }
+        }
+        .sheet(isPresented: $showingQuickMicSheet) {
+            NavigationStack {
+                MicrophoneLanguageList(selection: Binding(
+                    get: { model.speechPreferences.automaticMicrophoneLanguage },
+                    set: { language in model.updateSpeechPreferences { $0.automaticMicrophoneLanguage = language } }
+                ))
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("完成") { showingQuickMicSheet = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
         }
         .modifier(ConversationDisplayScope(display: display, surface: .captions, enabled: model.speechPhase.needsCaptionDisplay && !showingSettings))
         .onChange(of: conversationIsActive) { _, active in if !active { presentedReply = nil } }
@@ -268,6 +319,90 @@ struct TranslationView: View {
         editingText = false
         model.suspend()
         languageSide = side
+    }
+
+    private static let quickLanguagePairs: [(label: String, source: String, target: String, bidirectional: Bool)] = [
+        ("中 ↔ 英", "中文", "英语", true),
+        ("中 ↔ 日", "中文", "日语", true),
+        ("中 ↔ 韩", "中文", "韩语", true),
+        ("英 ↔ 日", "英语", "日语", true),
+        ("自动 → 中", "自动识别", "中文", false),
+        ("自动 → 英", "自动识别", "英语", false)
+    ]
+
+    private func isPairActive(source: String, target: String, bidirectional: Bool) -> Bool {
+        let currentSource = model.configuration.sourceLanguage
+        let currentTarget = model.configuration.targetLanguage
+        if currentSource == source && currentTarget == target { return true }
+        return bidirectional && currentSource == target && currentTarget == source
+    }
+
+    private func applyLanguagePair(source: String, target: String, bidirectional: Bool) {
+        editingText = false
+        model.suspend()
+        if bidirectional && model.configuration.sourceLanguage == target && model.configuration.targetLanguage == source {
+            model.swapLanguages()
+            return
+        }
+        model.updateConfiguration { configuration in
+            if source == "自动识别" {
+                configuration.selectTargetLanguage(target)
+                configuration.selectSourceLanguage("自动识别")
+            } else {
+                configuration.selectSourceLanguage(source)
+                configuration.selectTargetLanguage(target)
+            }
+        }
+    }
+
+    private var quickLanguageStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                if model.configuration.sourceLanguage == "自动识别" {
+                    Button {
+                        editingText = false
+                        model.suspend()
+                        showingQuickMicSheet = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "mic.badge.plus")
+                                .font(.caption2.weight(.semibold))
+                            Text("收音：\(MicrophoneLanguageList.title(for: model.speechPreferences.automaticMicrophoneLanguage))")
+                                .lineLimit(1)
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(MuralColor.ink)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 32)
+                        .background(MuralColor.butter, in: Capsule())
+                        .overlay(Capsule().strokeBorder(MuralColor.orange.opacity(0.45)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("快捷设置收音语言")
+                    .accessibilityValue(MicrophoneLanguageList.title(for: model.speechPreferences.automaticMicrophoneLanguage))
+                    .accessibilityIdentifier("quick-microphone-language")
+                }
+                ForEach(Self.quickLanguagePairs, id: \.label) { pair in
+                    let active = isPairActive(source: pair.source, target: pair.target, bidirectional: pair.bidirectional)
+                    Button {
+                        applyLanguagePair(source: pair.source, target: pair.target, bidirectional: pair.bidirectional)
+                    } label: {
+                        Text(pair.label)
+                            .font(.caption.weight(active ? .semibold : .medium))
+                            .foregroundStyle(active ? MuralColor.actionText : MuralColor.ink)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 32)
+                            .background(active ? MuralColor.orange : MuralColor.paper, in: Capsule())
+                            .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(active ? 0 : 0.2)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(pair.label)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                    .accessibilityIdentifier("quick-pair-\(pair.source)-\(pair.target)")
+                }
+            }
+            .padding(.vertical, 1)
+        }
     }
 
     private func languageButton(_ side: LanguageSide) -> some View {
@@ -956,10 +1091,31 @@ private struct LanguageChoiceView: View {
     let selection: String
     @Binding var microphoneLanguage: ConversationLanguage?
     let choose: (String) -> Void
+    @State private var searchText = ""
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    private var languages: [String] {
+    private static let commonLanguageCases: [ConversationLanguage] = [.zh, .en, .ja, .ko, .fr, .de, .es]
+
+    private var commonLanguages: [String] {
+        (side == .source ? ["自动识别"] : []) + Self.commonLanguageCases.map(\.title)
+    }
+
+    private var moreLanguages: [String] {
+        let commonSet = Set(Self.commonLanguageCases)
+        return ConversationLanguage.allCases.filter { !commonSet.contains($0) }.map(\.title)
+    }
+
+    private var allLanguages: [String] {
         (side == .source ? ["自动识别"] : []) + ConversationLanguage.allCases.map(\.title)
+    }
+
+    private var filteredLanguages: [String] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return [] }
+        return allLanguages.filter { name in
+            name.lowercased().contains(query) ||
+            Self.subtitle(for: name).lowercased().contains(query) ||
+            Self.code(for: name).lowercased().contains(query)
+        }
     }
 
     var body: some View {
@@ -978,25 +1134,93 @@ private struct LanguageChoiceView: View {
                         Text("麦克风一次听一种语言。更改后立即保存，不会开始录音；打字时仍自动识别。")
                     }
                 }
-                Section {
-                    ForEach(languages, id: \.self) { name in
-                        Button { choose(name) } label: {
-                            HStack { Text(name); Spacer(); if name == selection { Image(systemName: "checkmark").accessibilityHidden(true) } }
-                                .contentShape(Rectangle())
-                        }.accessibilityLabel(name).accessibilityAddTraits(name == selection ? .isSelected : [])
+                if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Section("搜索结果") {
+                        if filteredLanguages.isEmpty {
+                            Text("未找到匹配的语言")
+                                .foregroundStyle(MuralColor.secondary)
+                        } else {
+                            ForEach(filteredLanguages, id: \.self) { name in
+                                languageRow(name)
+                            }
+                        }
                     }
-                } footer: {
-                    if side == .source && selection != "自动识别" { Text("麦克风按选定的原文语言收音。选「自动识别」后也可以单独设置麦克风语言。") }
+                } else {
+                    Section("常用语言") {
+                        ForEach(commonLanguages, id: \.self) { name in
+                            languageRow(name)
+                        }
+                    } footer: {
+                        if side == .source && selection != "自动识别" {
+                            Text("麦克风按选定的原文语言收音。选「自动识别」后也可以单独设置麦克风语言。")
+                        }
+                    }
+                    Section("更多语言") {
+                        ForEach(moreLanguages, id: \.self) { name in
+                            languageRow(name)
+                        }
+                    }
                 }
                 }
                 .muralListRows()
             }
             .muralListSurface()
+            .searchable(text: $searchText, prompt: "搜索语言名称或代码")
             .navigationTitle(side.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }
         }
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize || (side == .source && selection == "自动识别") ? [.large] : [.medium, .large])
+        .presentationDetents([.large])
+    }
+
+    private func languageRow(_ name: String) -> some View {
+        Button { choose(name) } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name)
+                        .foregroundStyle(MuralColor.ink)
+                    Text(Self.subtitle(for: name))
+                        .font(.caption)
+                        .foregroundStyle(MuralColor.secondary)
+                }
+                Spacer()
+                if name == selection {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(MuralColor.orange)
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(name)
+        .accessibilityValue(Self.subtitle(for: name))
+        .accessibilityAddTraits(name == selection ? .isSelected : [])
+    }
+
+    private static func code(for name: String) -> String {
+        if name == "自动识别" { return "auto" }
+        return ConversationLanguage.allCases.first { $0.title == name }?.rawValue ?? ""
+    }
+
+    private static func subtitle(for name: String) -> String {
+        switch name {
+        case "自动识别": "自动检测输入语言"
+        case "中文": "简体中文 · zh"
+        case "英语": "English · en"
+        case "日语": "日本語 · ja"
+        case "韩语": "한국어 · ko"
+        case "法语": "Français · fr"
+        case "德语": "Deutsch · de"
+        case "西班牙语": "Español · es"
+        case "俄语": "Русский · ru"
+        case "葡萄牙语": "Português · pt"
+        case "意大利语": "Italiano · it"
+        case "阿拉伯语": "العربية · ar"
+        case "印地语": "हिन्दी · hi"
+        case "泰语": "ไทย · th"
+        case "越南语": "Tiếng Việt · vi"
+        default: name
+        }
     }
 }
 

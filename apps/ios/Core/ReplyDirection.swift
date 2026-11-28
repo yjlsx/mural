@@ -11,6 +11,15 @@ public struct ReplyDirection: Equatable, Sendable {
         self.source = source
         self.target = target
     }
+
+    public init?(sourceTitle: String, targetTitle: String) {
+        let languages = ConversationLanguage.allCases
+        guard let source = languages.first(where: { $0.title == sourceTitle }),
+              let target = languages.first(where: { $0.title == targetTitle }),
+              source != target else { return nil }
+        self.source = source
+        self.target = target
+    }
 }
 
 public struct TurnLanguagePair: Equatable, Sendable {
