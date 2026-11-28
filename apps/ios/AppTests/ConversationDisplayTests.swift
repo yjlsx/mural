@@ -46,7 +46,7 @@ final class ConversationDisplayTests: XCTestCase {
         XCTAssertEqual(label.textAlignment, .right)
         XCTAssertEqual(label.bounds.width, 180, accuracy: 1)
         XCTAssertGreaterThan(label.bounds.height, label.font.lineHeight * 2)
-        XCTAssertGreaterThanOrEqual(label.bounds.height + 1, label.sizeThatFits(CGSize(width: 180, height: .greatestFiniteMagnitude)).height)
+        XCTAssertGreaterThanOrEqual(label.bounds.height + 1, label.sizeThatFits(CGSize(width: 180, height: CGFloat.greatestFiniteMagnitude)).height)
     }
 
     func testOnlyLiveSpeechNeedsTheCaptionDisplay() {
