@@ -32,7 +32,7 @@ final class TranslationLifecycleTests: XCTestCase {
         model.sourceText = "An unrelated private draft"
         let text = " 明天见 👋\nÀ demain ! "
         let board = UIPasteboard.withUniqueName()
-        defer { UIPasteboard.removePasteboard(withName: board.name) }
+        defer { UIPasteboard.remove(withName: board.name) }
         let now = Date.now
         var writes = 0
         let copied = model.copy(text, now: now) { items, options in
@@ -91,7 +91,11 @@ final class TranslationLifecycleTests: XCTestCase {
         let service = "com.mural.tests.\(UUID().uuidString)"
         let capture = ScriptedSpeechCapture()
         capture.permissionStep = .askRecognition
-        capture.authorize = { XCTAssertNoThrow(try TranslationKeychain.remove(service: service)); return true }
+        capture.authorize = {
+            do { try TranslationKeychain.remove(service: service) }
+            catch { XCTFail("Unable to remove the test key: \(error)") }
+            return true
+        }
         let model = makeModel(api: SuspendedTranslationAPI { XCTFail("Unexpected request") }, recognizer: capture, credentialService: service)
         let stopped = expectation(description: "Pending recording declined")
         let observer = model.$speechPhase.dropFirst().first(where: { $0 == .idle }).sink { _ in stopped.fulfill() }
