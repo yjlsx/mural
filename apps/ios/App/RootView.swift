@@ -1146,10 +1146,12 @@ private struct LanguageChoiceView: View {
                         }
                     }
                 } else {
-                    Section("常用语言") {
+                    Section {
                         ForEach(commonLanguages, id: \.self) { name in
                             languageRow(name)
                         }
+                    } header: {
+                        Text("常用语言")
                     } footer: {
                         if side == .source && selection != "自动识别" {
                             Text("麦克风按选定的原文语言收音。选「自动识别」后也可以单独设置麦克风语言。")
