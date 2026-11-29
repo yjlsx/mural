@@ -373,7 +373,7 @@ struct TranslationView: View {
     private func applyLanguagePair(source: String, target: String, bidirectional: Bool) {
         dismissKeyboardFocus()
         model.suspend()
-        if bidirectional && model.configuration.sourceLanguage == target && model.configuration.targetLanguage == source {
+        if bidirectional && model.configuration.sourceLanguage == source && model.configuration.targetLanguage == target {
             model.swapLanguages()
             return
         }
