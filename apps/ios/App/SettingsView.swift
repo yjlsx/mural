@@ -350,81 +350,67 @@ struct SettingsView: View {
     private var providerStatusRow: some View {
         let ready = !model.needsProviderSetup && !hasUnsavedProvider
         let symbol = hasUnsavedProvider ? "pencil.circle.fill" : (ready ? "checkmark.seal.fill" : "slider.horizontal.3")
-        let title: String
-        let detail: String
+        let summary: String
         if hasUnsavedProvider {
-            title = "有未保存的接口修改"
-            detail = "保存授权后生效，文字与语音共用此接口"
+            summary = "有未保存修改 · 保存后生效"
         } else if ready, let host = model.configuration.normalizedBaseURL?.host {
-            title = "自选接口已就绪"
-            detail = "\(host) · \(model.configuration.model)"
+            summary = "已就绪 · \(host)"
         } else {
-            title = "尚未授权外部接口"
-            detail = "选择常用服务商或手动填写，文字与语音共用"
+            summary = "未授权接口 · 文字与语音共用"
         }
-        return HStack(spacing: 12) {
+        return HStack(spacing: 8) {
             Image(systemName: symbol)
-                .font(.subheadline.weight(.semibold))
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(ready || hasUnsavedProvider ? MuralColor.orange : MuralColor.secondary)
-                .frame(width: 32, height: 32)
-                .background(ready || hasUnsavedProvider ? MuralColor.butter : MuralColor.cream, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(MuralColor.ink)
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(MuralColor.secondary)
-                    .lineLimit(2)
-            }
+            Text(summary)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(ready || hasUnsavedProvider ? MuralColor.ink : MuralColor.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
             Spacer(minLength: 4)
             if ready, let mode = model.providerSpeechMode {
                 Text(mode.rawValue)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(MuralColor.orange)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 3)
                     .background(MuralColor.butter, in: Capsule())
             }
         }
-        .padding(.vertical, 2)
     }
 
     private var providerPresetStrip: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("常用服务商快捷填入")
-                .font(.caption)
-                .foregroundStyle(MuralColor.secondary)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Self.providerPresets) { preset in
-                        let active = draft.address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == preset.baseURL.lowercased()
-                        Button { applyPreset(preset) } label: {
-                            HStack(spacing: 4) {
-                                if active {
-                                    Image(systemName: "checkmark")
-                                        .font(.caption2.weight(.bold))
-                                        .accessibilityHidden(true)
-                                }
-                                Text(preset.title)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                Text("预设")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(MuralColor.secondary)
+                ForEach(Self.providerPresets) { preset in
+                    let active = draft.address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == preset.baseURL.lowercased()
+                    Button { applyPreset(preset) } label: {
+                        HStack(spacing: 4) {
+                            if active {
+                                Image(systemName: "checkmark")
+                                    .font(.caption2.weight(.bold))
+                                    .accessibilityHidden(true)
                             }
-                            .font(.caption.weight(active ? .semibold : .medium))
-                            .foregroundStyle(active ? MuralColor.actionText : MuralColor.ink)
-                            .padding(.horizontal, 11)
-                            .frame(minHeight: 28)
-                            .background(active ? MuralColor.orange : MuralColor.cream, in: Capsule())
-                            .overlay(Capsule().strokeBorder(active ? Color.clear : MuralColor.hairline, lineWidth: 1))
+                            Text(preset.title)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("填入 \(preset.title) 接口预设")
-                        .accessibilityHint("只填入地址和推荐模型，不会保存或发送请求")
-                        .accessibilityAddTraits(active ? .isSelected : [])
+                        .font(.caption.weight(active ? .semibold : .medium))
+                        .foregroundStyle(active ? MuralColor.actionText : MuralColor.ink)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 28)
+                        .background(active ? MuralColor.orange : MuralColor.cream, in: Capsule())
+                        .overlay(Capsule().strokeBorder(active ? Color.clear : MuralColor.hairline, lineWidth: 1))
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("填入 \(preset.title) 接口预设")
+                    .accessibilityHint("只填入地址和推荐模型，不会保存或发送请求")
+                    .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
         }
-        .padding(.vertical, 1)
     }
 
     private var providerSection: some View {
@@ -510,9 +496,6 @@ struct SettingsView: View {
                 } else if let notice = model.modelCatalog.notice(keychainUnavailable: model.keychainUnavailable) {
                     SettingsStatus(notice: notice)
                 }
-                if !quickModelChoices.isEmpty {
-                    modelSuggestionStrip
-                }
                 HStack(spacing: 10) {
                     Image(systemName: "cpu")
                         .font(.subheadline)
@@ -520,6 +503,9 @@ struct SettingsView: View {
                         .frame(width: 18)
                         .accessibilityHidden(true)
                     TextField("模型名称（可手动填写）", text: nameBinding).accessibilityIdentifier("model-name")
+                }
+                if !quickModelChoices.isEmpty {
+                    modelSuggestionStrip
                 }
                 Toggle("使用模型默认温度", isOn: Binding(get: { draft.usesModelDefaultTemperature }, set: { draft.usesModelDefaultTemperature = $0; resetFeedback(resetCatalog: false) }))
                     .tint(MuralColor.orange)

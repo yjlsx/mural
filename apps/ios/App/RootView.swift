@@ -656,7 +656,7 @@ struct TranslationView: View {
                         .accessibilityIdentifier("speech-finishing")
                 } else {
                     listeningButton
-                    if !compactLanguageControls && !showingTextInput && !needsSetup && !model.isTranslating &&
+                    if dynamicTypeSize < .xLarge && !showingTextInput && !needsSetup && !model.isTranslating &&
                         model.speechPhase == .idle && !model.microphoneMatchesTarget && model.microphoneLocale != nil,
                        let reverse = ReplyDirection(sourceTitle: model.configuration.targetLanguage, targetTitle: model.configuration.sourceLanguage) {
                         Button {
@@ -1827,18 +1827,33 @@ private struct LanguageChoiceView: View {
         }
     }
 
+    private struct LanguagePairRow: Identifiable {
+        let left: String
+        let right: String?
+        var id: String { left }
+    }
+
+    private var commonLanguageRows: [LanguagePairRow] {
+        let items = commonLanguages
+        return stride(from: 0, to: items.count, by: 2).map { index in
+            LanguagePairRow(left: items[index], right: index + 1 < items.count ? items[index + 1] : nil)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 Group {
-                Section {
-                    Picker("设置方向", selection: $activeSide) {
-                        Text("原文：\(sourceLanguage)").tag(LanguageSide.source)
-                        Text("目标：\(targetLanguage)").tag(LanguageSide.target)
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Section {
+                        Picker("设置方向", selection: $activeSide) {
+                            Text("原文：\(sourceLanguage)").tag(LanguageSide.source)
+                            Text("目标：\(targetLanguage)").tag(LanguageSide.target)
+                        }
+                        .pickerStyle(.segmented)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                        .listRowBackground(Color.clear)
                     }
-                    .pickerStyle(.segmented)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                    .listRowBackground(Color.clear)
                 }
                 if activeSide == .source && selection == "自动识别" {
                     Section {
@@ -1865,17 +1880,27 @@ private struct LanguageChoiceView: View {
                     }
                 } else {
                     Section {
-                        let gridColumns = dynamicTypeSize >= .xxLarge
-                            ? [GridItem(.flexible())]
-                            : [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
-                        LazyVGrid(columns: gridColumns, spacing: 10) {
+                        if dynamicTypeSize >= .xxLarge {
                             ForEach(commonLanguages, id: \.self) { name in
-                                languageTile(name)
+                                languageRow(name)
+                            }
+                        } else {
+                            ForEach(commonLanguageRows) { pair in
+                                HStack(spacing: 10) {
+                                    languageTile(pair.left)
+                                    if let right = pair.right {
+                                        languageTile(right)
+                                    } else {
+                                        Color.clear
+                                            .frame(maxWidth: .infinity)
+                                            .accessibilityHidden(true)
+                                    }
+                                }
+                                .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
                             }
                         }
-                        .padding(.vertical, 4)
-                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                        .listRowBackground(Color.clear)
                     } header: {
                         Text("常用语言")
                     } footer: {
