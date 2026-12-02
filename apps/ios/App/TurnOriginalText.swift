@@ -36,6 +36,9 @@ struct TurnOriginalText: View {
     }
 
     private var original: some View {
-        Text(verbatim: text).font(.subheadline).foregroundStyle(MuralColor.secondary)
+        Text(verbatim: text)
+            .font(.subheadline)
+            .foregroundStyle(MuralColor.secondary)
+            .lineSpacing(2)
     }
 }

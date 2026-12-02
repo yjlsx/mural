@@ -320,10 +320,10 @@ struct SettingsView: View {
                             }
                             .font(.caption.weight(selected ? .semibold : .medium))
                             .foregroundStyle(selected ? MuralColor.actionText : MuralColor.ink)
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 28)
+                            .padding(.horizontal, 11)
+                            .frame(minHeight: 30)
                             .background(selected ? MuralColor.orange : MuralColor.cream, in: Capsule())
-                            .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(selected ? 0 : 0.2)))
+                            .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(selected ? 0 : 0.16), lineWidth: 0.75))
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -359,10 +359,10 @@ struct SettingsView: View {
                         }
                         .font(.caption.weight(active ? .semibold : .medium))
                         .foregroundStyle(active ? MuralColor.actionText : MuralColor.ink)
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 28)
+                        .padding(.horizontal, 11)
+                        .frame(minHeight: 30)
                         .background(active ? MuralColor.orange : MuralColor.cream, in: Capsule())
-                        .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(active ? 0 : 0.2)))
+                        .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(active ? 0 : 0.16), lineWidth: 0.75))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("填入 \(preset.title) 接口预设")
@@ -593,7 +593,8 @@ private struct ProviderModelList: View {
                         .foregroundStyle(MuralColor.ink)
                     Spacer()
                     if name == selection {
-                        Image(systemName: "checkmark.circle.fill")
+                        Image(systemName: "checkmark")
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(MuralColor.orange)
                             .accessibilityHidden(true)
                     }
@@ -620,7 +621,7 @@ private struct ProviderModelList: View {
                     .padding(.vertical, 8)
                 }
                 .background(MuralColor.cream)
-                .overlay(alignment: .bottom) { Divider() }
+                .overlay(alignment: .bottom) { Divider().opacity(0.5) }
             }
         }
         .overlay { if matches.isEmpty { ContentUnavailableView.search(text: query) } }
@@ -634,10 +635,10 @@ private struct ProviderModelList: View {
             Text(title)
                 .font(.caption.weight(active ? .semibold : .medium))
                 .foregroundStyle(active ? MuralColor.actionText : MuralColor.ink)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 12)
                 .frame(minHeight: 30)
                 .background(active ? MuralColor.orange : MuralColor.paper, in: Capsule())
-                .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(active ? 0 : 0.2)))
+                .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(active ? 0 : 0.16), lineWidth: 0.75))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(active ? .isSelected : [])

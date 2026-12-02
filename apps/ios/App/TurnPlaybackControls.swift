@@ -15,25 +15,41 @@ struct CurrentPlaybackControl: View {
     let slowly: Bool
     let stop: (UUID) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let excerpt = turn.playbackExcerpt
+        let animated = !reduceMotion && MotionPolicy.allowsRepeatingEffects
         Button { stop(turn.id) } label: {
             HStack(spacing: 12) {
+                Image(systemName: "waveform")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(MuralColor.orange)
+                    .symbolEffect(.variableColor.iterative, isActive: animated)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(slowly ? "慢速朗读 · \(turn.targetLanguage)" : "正在朗读 · \(turn.targetLanguage)").font(.caption).foregroundStyle(MuralColor.secondary)
-                    Text(verbatim: excerpt).font(.subheadline).lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    Text(slowly ? "慢速朗读 · \(turn.targetLanguage)" : "正在朗读 · \(turn.targetLanguage)")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(MuralColor.secondary)
+                    Text(verbatim: excerpt)
+                        .font(.subheadline)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Label("停止", systemImage: "stop.fill").font(.subheadline.weight(.semibold)).fixedSize()
+                Label("停止", systemImage: "stop.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(MuralColor.orange)
+                    .fixedSize()
             }
             .foregroundStyle(MuralColor.ink)
-            .padding(.horizontal, 12).padding(.vertical, 4)
-            .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .background(MuralColor.paper)
-        .overlay(alignment: .top) { Divider() }
+        .overlay(alignment: .top) { Divider().opacity(0.6) }
         .accessibilityLabel("停止当前朗读")
         .accessibilityValue(Text(verbatim: (slowly ? "慢速，" : "") + "\(turn.targetLanguage)，\(excerpt)"))
         .accessibilityIdentifier("stop-current-playback")

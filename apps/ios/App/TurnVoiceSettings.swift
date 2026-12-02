@@ -126,10 +126,10 @@ struct TurnVoiceSettings: View {
                                     Text(item.title)
                                         .font(.caption.weight(active ? .semibold : .medium))
                                         .foregroundStyle(active ? MuralColor.actionText : MuralColor.ink)
-                                        .padding(.horizontal, 10)
+                                        .padding(.horizontal, 11)
                                         .frame(minHeight: 30)
                                         .background(active ? MuralColor.orange : MuralColor.cream, in: Capsule())
-                                        .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(active ? 0 : 0.2)))
+                                        .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(active ? 0 : 0.16), lineWidth: 0.75))
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityAddTraits(active ? .isSelected : [])
@@ -234,9 +234,9 @@ struct TurnVoiceSettings: View {
                             Text(badge)
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(MuralColor.orange)
-                                .padding(.horizontal, 6)
+                                .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(MuralColor.butter, in: Capsule())
+                                .background(MuralColor.orange.opacity(0.12), in: Capsule())
                         }
                     }
                     Text(verbatim: subtitle)
@@ -245,7 +245,8 @@ struct TurnVoiceSettings: View {
                 }
                 Spacer()
                 if selected {
-                    Image(systemName: "checkmark.circle.fill")
+                    Image(systemName: "checkmark")
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(MuralColor.orange)
                         .accessibilityHidden(true)
                 }

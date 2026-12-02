@@ -105,15 +105,18 @@ private struct HistoryRecordText: View {
     @State private var originalOverflows = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HistoryPassage(content: Text(verbatim: record.translatedText).font(.headline), collapsedLines: 6,
+        VStack(alignment: .leading, spacing: 6) {
+            HistoryPassage(content: Text(verbatim: record.translatedText).font(.headline).foregroundStyle(MuralColor.ink), collapsedLines: 6,
                            expanded: expanded, identifier: "history-translation", overflows: $translationOverflows)
-            HistoryPassage(content: Text(verbatim: record.sourceText).font(.body).foregroundStyle(MuralColor.secondary), collapsedLines: 3,
+                .lineSpacing(2)
+            HistoryPassage(content: Text(verbatim: record.sourceText).font(.subheadline).foregroundStyle(MuralColor.secondary), collapsedLines: 3,
                            expanded: expanded, identifier: "history-original", overflows: $originalOverflows)
+                .lineSpacing(2)
             if expanded || translationOverflows || originalOverflows {
                 Button { expanded.toggle() } label: {
                     Label(expanded ? "收起全文" : "展开全文", systemImage: expanded ? "chevron.up" : "chevron.down")
                         .font(.footnote.weight(.semibold))
+                        .foregroundStyle(MuralColor.orange)
                         .frame(minHeight: 44)
                 }
                 .buttonStyle(.borderless)
@@ -231,15 +234,23 @@ struct HistoryView: View {
                 Section {
                     ForEach(section.records) { record in
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("\(record.effectiveSourceLanguage) → \(record.targetLanguage)").font(.caption).foregroundStyle(MuralColor.secondary)
-                                Spacer()
-                                Button { onUseAgain(record) } label: {
-                                    Image(systemName: "arrow.uturn.backward").muralIconTarget()
+                            HStack(spacing: 4) {
+                                Text("\(record.effectiveSourceLanguage) → \(record.targetLanguage)")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(MuralColor.secondary)
+                                Spacer(minLength: 4)
+                                HStack(spacing: 0) {
+                                    Button { onUseAgain(record) } label: {
+                                        Image(systemName: "arrow.uturn.backward")
+                                            .foregroundStyle(MuralColor.secondary)
+                                            .muralIconTarget()
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .accessibilityLabel("放回翻译框")
+                                    HistoryFavoriteButton(record: record) { store.toggleFavorite(record) }
                                 }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel("放回翻译框")
-                                HistoryFavoriteButton(record: record) { store.toggleFavorite(record) }
+                                .padding(.vertical, -10)
+                                .padding(.trailing, -10)
                             }
                             HistoryRecordText(record: record, expanded: Binding(get: { expandedRecords.contains(record.id) }, set: { showsAll in
                                 if showsAll { expandedRecords.insert(record.id) } else { expandedRecords.remove(record.id) }
@@ -253,7 +264,9 @@ struct HistoryView: View {
                                     .accessibilityElement(children: .combine).accessibilityIdentifier("history-copied")
                             }
                             footerLayout {
-                                Text(record.createdAt.formatted(date: .omitted, time: .shortened)).font(.caption2).foregroundStyle(MuralColor.secondary)
+                                Text(record.createdAt.formatted(date: .omitted, time: .shortened))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(MuralColor.secondary)
                                 HStack(spacing: 2) {
                                     Menu {
                                         Button {
@@ -264,7 +277,11 @@ struct HistoryView: View {
                                             .accessibilityHint("仅复制到本机，10 分钟内可粘贴")
                                         ShareLink(item: record.translatedText) { Label("分享本段译文", systemImage: "square.and.arrow.up") }
                                         Button(role: .destructive) { deletion = .record(record) } label: { Label("删除本条", systemImage: "trash") }
-                                    } label: { Image(systemName: "ellipsis.circle").muralIconTarget() }
+                                    } label: {
+                                        Image(systemName: "ellipsis.circle")
+                                            .foregroundStyle(MuralColor.secondary)
+                                            .muralIconTarget()
+                                    }
                                     .buttonStyle(.borderless)
                                     .accessibilityLabel("更多本条操作")
                                     .accessibilityValue(Text(verbatim: "\(record.targetLanguage)，\(record.playbackExcerpt)"))
@@ -273,8 +290,11 @@ struct HistoryView: View {
                                     TurnPlaybackButton(turn: record, playing: speakingTurnID == record.id, replaySlowly: { replaySlowly(record) }) { toggleSpeech(record) }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .trailing)
+                                .padding(.trailing, -10)
                             }
+                            .padding(.bottom, -6)
                         }
+                        .padding(.vertical, 4)
                         .contextMenu {
                             Button { toggleSpeech(record) } label: {
                                 Label(speakingTurnID == record.id ? "停止朗读" : "朗读本段译文",
@@ -304,14 +324,17 @@ struct HistoryView: View {
                         }
                         .swipeActions(allowsFullSwipe: false) { Button("删除") { deletion = .record(record) }.tint(.red) }
                     }
-                    .muralListRows(MuralColor.cream)
+                    .muralListRows(MuralColor.paper)
                 } header: {
-                    Text(verbatim: section.title).font(.subheadline.weight(.semibold)).foregroundStyle(MuralColor.secondary).textCase(nil)
+                    Text(verbatim: section.title)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(MuralColor.secondary)
+                        .textCase(nil)
                         .accessibilityIdentifier("history-day")
                 }
             }
         }
-        .listStyle(.plain)
+        .listStyle(.insetGrouped)
         .muralListSurface()
         .safeAreaInset(edge: .top) {
             VStack(spacing: 0) {
@@ -453,7 +476,7 @@ struct HistoryView: View {
             .padding(.vertical, 8)
         }
         .background(MuralColor.cream)
-        .overlay(alignment: .bottom) { Divider() }
+        .overlay(alignment: .bottom) { Divider().opacity(0.5) }
     }
 
     private func filterChip(title: String, symbol: String? = nil, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -468,10 +491,10 @@ struct HistoryView: View {
             }
             .font(.caption.weight(selected ? .semibold : .medium))
             .foregroundStyle(selected ? MuralColor.actionText : MuralColor.ink)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 32)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 30)
             .background(selected ? MuralColor.orange : MuralColor.paper, in: Capsule())
-            .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(selected ? 0 : 0.2)))
+            .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(selected ? 0 : 0.16), lineWidth: 0.75))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])

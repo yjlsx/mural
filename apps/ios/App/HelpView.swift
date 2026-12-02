@@ -70,11 +70,18 @@ struct HelpView: View {
                         if open { expanded.remove(topic.id) } else { expanded.insert(topic.id) }
                     } label: {
                         HStack {
-                            Label(topic.title, systemImage: topic.symbol).font(.headline)
+                            Label {
+                                Text(topic.title)
+                                    .font(.headline)
+                                    .foregroundStyle(MuralColor.ink)
+                            } icon: {
+                                Image(systemName: topic.symbol)
+                                    .foregroundStyle(MuralColor.orange)
+                            }
                             Spacer(minLength: 8)
                             Image(systemName: open ? "chevron.up" : "chevron.down")
                                 .muralSymbolSwap(open)
-                                .font(.footnote).foregroundStyle(MuralColor.secondary).accessibilityHidden(true)
+                                .font(.footnote.weight(.semibold)).foregroundStyle(MuralColor.secondary).accessibilityHidden(true)
                         }
                         .frame(minHeight: 28)
                         .contentShape(Rectangle())
@@ -85,7 +92,12 @@ struct HelpView: View {
                     .accessibilityIdentifier("help-topic-\(topic.id)")
                     if open {
                         ForEach(topic.points, id: \.self) { point in
-                            Text(verbatim: point).font(.subheadline).accessibilityIdentifier("help-point")
+                            Text(verbatim: point)
+                                .font(.subheadline)
+                                .foregroundStyle(MuralColor.ink)
+                                .lineSpacing(3)
+                                .padding(.vertical, 1)
+                                .accessibilityIdentifier("help-point")
                         }
                     }
                 }
