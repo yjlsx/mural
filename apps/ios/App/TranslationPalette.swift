@@ -11,12 +11,40 @@ enum MuralColor {
     static let actionText = adaptive(0xFFFFFF, 0x24140B)
     static let butter = adaptive(0xFFF1C7, 0x33281E)
 
+    static let warmShadow = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor.black.withAlphaComponent(0.28)
+            : UIColor(red: 0.36, green: 0.21, blue: 0.10, alpha: 0.065)
+    })
+
     private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(uiColor: UIColor { traits in
             let rgb = traits.userInterfaceStyle == .dark ? dark : light
             return UIColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
                            blue: CGFloat(rgb & 255) / 255, alpha: 1)
         })
+    }
+}
+
+struct MuralOrb: View {
+    var size: CGFloat = 14
+
+    var body: some View {
+        Circle()
+            .fill(
+                RadialGradient(
+                    colors: [
+                        Color(red: 1.0, green: 0.84, blue: 0.56),
+                        Color(red: 1.0, green: 0.55, blue: 0.29),
+                        Color(red: 0.80, green: 0.32, blue: 0.10)
+                    ],
+                    center: .topLeading,
+                    startRadius: 0,
+                    endRadius: size * 1.08
+                )
+            )
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 
@@ -27,7 +55,7 @@ struct MuralActionButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let fill: Color = switch emphasis {
         case .primary: MuralColor.orange
         case .quiet: MuralColor.butter
@@ -37,17 +65,23 @@ struct MuralActionButtonStyle: ButtonStyle {
         case .primary, .recording: MuralColor.actionText
         case .quiet: MuralColor.ink
         }
-        let borderColor: Color = emphasis == .quiet ? MuralColor.orange.opacity(0.22) : .clear
+        let borderColor: Color = emphasis == .quiet ? MuralColor.orange.opacity(0.24) : .clear
+        let shadowColor: Color = switch emphasis {
+        case .primary: isEnabled ? MuralColor.orange.opacity(0.24) : .clear
+        case .recording: isEnabled ? MuralColor.alert.opacity(0.22) : .clear
+        case .quiet: MuralColor.warmShadow
+        }
         return configuration.label
             .font(.subheadline.weight(.semibold))
             .multilineTextAlignment(.center)
             .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: 52)
             .foregroundStyle(foreground)
             .background(fill, in: shape)
             .overlay(shape.strokeBorder(borderColor, lineWidth: 0.75))
+            .shadow(color: shadowColor, radius: emphasis == .quiet ? 6 : 9, x: 0, y: 3)
             .scaleEffect(!reduceMotion && configuration.isPressed ? 0.985 : 1)
-            .opacity(isEnabled ? (configuration.isPressed ? 0.86 : 1) : 0.42)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.88 : 1) : 0.42)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
             .contentShape(shape)
     }
@@ -74,11 +108,12 @@ extension View {
         listRowBackground(fill)
     }
 
-    func muralCard(_ fill: Color, border: Color? = nil, borderWidth: CGFloat = 0.75, horizontalPadding: CGFloat = 16, verticalPadding: CGFloat = 14) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+    func muralCard(_ fill: Color, border: Color? = nil, borderWidth: CGFloat = 0.75, cornerRadius: CGFloat = 18, horizontalPadding: CGFloat = 16, verticalPadding: CGFloat = 14) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
             .background(fill, in: shape)
             .overlay(shape.strokeBorder(border ?? MuralColor.secondary.opacity(0.14), lineWidth: borderWidth))
+            .shadow(color: MuralColor.warmShadow, radius: 10, x: 0, y: 3)
     }
 }

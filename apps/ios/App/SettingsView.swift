@@ -103,7 +103,7 @@ struct SettingsView: View {
                         .tint(MuralColor.orange)
                         .accessibilityIdentifier("auto-finish-pause-toggle")
                 } header: { Text("语音输入") } footer: {
-                    Text("说完后停顿约 1.8 秒自动结束收音并翻译，无需每次手动点「结束说话」。也可以随时手动提前结束。")
+                    Text("说完后停顿约 1.2 秒自动结束收音并翻译，无需每次手动点「结束说话」。也可以随时手动提前结束。")
                 }
                 if !model.keychainUnavailable && (model.hasTranslationKey || keyNotice != nil) {
                     Section("接口密钥") {

@@ -137,7 +137,8 @@ final class TranslationViewModel: ObservableObject {
     @Published private(set) var previewText = ""
     @Published private(set) var caption = LiveCaption()
     @Published private(set) var captureReply: ReplyDirection?
-    @Published private(set) var audioLevel: Double = 0
+    let audioMeter = AudioLevelMeterModel()
+    var audioLevel: Double { audioMeter.level }
     @Published private(set) var livePreviewsEnabled = false
     private var capturePreservesDirection = false
     private var pendingTurnConfiguration: TranslationConfiguration?
@@ -294,7 +295,7 @@ final class TranslationViewModel: ObservableObject {
         return access.key
     }
 
-    init(store: TranslationStore, api: (any TranslationAPIProviding)? = nil, recognizer: (any SpeechCapturing)? = nil, audioReadyTimeout: Duration = .seconds(8), firstTextTimeout: Duration = .seconds(30), finalResultTimeout: Duration = .seconds(2), previewInterval: Duration = .milliseconds(1200), speechOutput: (any TurnSpeechOutput)? = nil, credentialService: String = "com.mural.translation", credentialReader: @escaping TranslationKeychain.ProviderReader = TranslationKeychain.providerAccess(for:service:), pauseEndTimeout: Duration = .milliseconds(1800)) {
+    init(store: TranslationStore, api: (any TranslationAPIProviding)? = nil, recognizer: (any SpeechCapturing)? = nil, audioReadyTimeout: Duration = .seconds(8), firstTextTimeout: Duration = .seconds(30), finalResultTimeout: Duration = .milliseconds(900), previewInterval: Duration = .milliseconds(650), speechOutput: (any TurnSpeechOutput)? = nil, credentialService: String = "com.mural.translation", credentialReader: @escaping TranslationKeychain.ProviderReader = TranslationKeychain.providerAccess(for:service:), pauseEndTimeout: Duration = .milliseconds(1200)) {
         self.store = store
         self.api = api ?? TranslationAPIClient()
         self.recognizer = recognizer ?? SpeechRecognizer()
@@ -321,7 +322,7 @@ final class TranslationViewModel: ObservableObject {
         }
         self.recognizer.onAudioLevel = { [weak self] level in
             guard let self, self.speechPhase == .listening || self.speechPhase == .awaitingAudio else { return }
-            self.audioLevel = self.audioLevel * 0.35 + level * 0.65
+            self.audioMeter.level = self.audioMeter.level * 0.35 + level * 0.65
         }
     }
 
@@ -676,7 +677,7 @@ final class TranslationViewModel: ObservableObject {
         cancelPauseEndTimer()
         speechPhase = .finishing
         captureSourceLabel = nil
-        audioLevel = 0
+        audioMeter.level = 0
         let window = SpeechFinalizationWindow(start: ContinuousClock().now, quietPeriod: finalResultTimeout, lastTranscript: receivedPartial ? sourceText : nil)
         finalizationWindow = window
         scheduleFinalizationTimeout(at: window.deadline)
@@ -1156,7 +1157,7 @@ final class TranslationViewModel: ObservableObject {
         visiblePreviewSource = nil
         captureReply = nil
         capturePreservesDirection = false
-        audioLevel = 0
+        audioMeter.level = 0
         caption = LiveCaption()
         receivedPartial = false
         lastPreviewStartedAt = nil

@@ -252,7 +252,7 @@ struct TurnPresentationView: View {
                 if !scrollActions {
                     actions
                         .padding(.top, 12)
-                        .background(MuralColor.paper)
+                        .background(MuralColor.cream)
                         .overlay(alignment: .top) { Divider().opacity(0.5) }
                 }
             }
@@ -374,7 +374,7 @@ struct PresentedTranslationText: UIViewRepresentable {
 
     func updateUIView(_ label: UILabel, context: Context) {
         let style = NSMutableParagraphStyle()
-        style.lineHeightMultiple = 1.16
+        style.lineHeightMultiple = 1.18
         style.alignment = language == .ar ? .right : (language == nil ? .natural : .left)
         label.attributedText = NSAttributedString(string: text, attributes: [
             .font: UIFont.systemFont(ofSize: fontSize, weight: .semibold),

@@ -24,14 +24,19 @@ struct ListeningStatusLabel: View {
     }
 }
 
+@MainActor
+final class AudioLevelMeterModel: ObservableObject {
+    @Published var level: Double = 0
+}
+
 struct LiveAudioMeter: View {
-    let level: Double
+    @ObservedObject var meter: AudioLevelMeterModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private static let weights: [Double] = [0.45, 0.8, 1.0, 0.72, 0.4]
 
     var body: some View {
         let active = !reduceMotion && MotionPolicy.allowsRepeatingEffects
-        let clamped = active ? min(1, max(0, level)) : 0
+        let clamped = active ? min(1, max(0, meter.level)) : 0
         HStack(spacing: 3) {
             ForEach(0..<Self.weights.count, id: \.self) { index in
                 let barHeight = 4 + (clamped * Self.weights[index] * 14)

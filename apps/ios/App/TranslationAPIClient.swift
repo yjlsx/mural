@@ -95,8 +95,10 @@ final class TranslationAPIClient: TranslationAPIProviding {
 
     static func providerSessionConfiguration() -> URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 45
+        configuration.timeoutIntervalForRequest = 35
         configuration.timeoutIntervalForResource = 90
+        configuration.httpMaximumConnectionsPerHost = 6
+        configuration.waitsForConnectivity = false
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -214,8 +216,11 @@ private actor TranslationHTTPTransport {
         guard (200..<300).contains(http.statusCode) else { throw Self.providerError(status: http.statusCode) }
         return try await withTaskCancellationHandler {
             var data = Data()
+            if http.expectedContentLength > 0 {
+                data.reserveCapacity(min(Int(http.expectedContentLength), 524_288))
+            }
             for try await byte in bytes {
-                try Task.checkCancellation()
+                if data.count & 4095 == 0 { try Task.checkCancellation() }
                 guard data.count < 8_388_608 else { throw TranslationAPIError(message: "模型列表过大。") }
                 data.append(byte)
             }
@@ -306,11 +311,19 @@ private actor TranslationHTTPTransport {
             isJSON = false
         }
         var data = Data()
+        if isJSON == true, http.expectedContentLength > 0 {
+            data.reserveCapacity(min(Int(http.expectedContentLength), 65_536))
+        }
         let utf8BOM: [UInt8] = [0xEF, 0xBB, 0xBF]
         var decoder = TranslationStreamDecoder(stripsReasoningPreamble: stripsReasoningPreamble)
+        var lastPublishAt: ContinuousClock.Instant?
+        var pendingPartial: String?
+        let publishInterval = Duration.milliseconds(30)
+        var byteCount = 0
         do {
             for try await byte in bytes {
-                try Task.checkCancellation()
+                byteCount &+= 1
+                if byteCount & 1023 == 0 { try Task.checkCancellation() }
                 if isJSON == nil {
                     data.append(byte)
                     guard data.count <= 65_536 else { throw TranslationStreamDecoder.Failure.tooLarge }
@@ -322,7 +335,16 @@ private actor TranslationHTTPTransport {
                         data.removeFirst(utf8BOM.count)
                     } else if isJSON == false {
                         for buffered in data {
-                            if let update = try decoder.consume(byte: buffered), let onPartial { try await Self.publish(update, to: onPartial) }
+                            if let update = try decoder.consume(byte: buffered), let onPartial {
+                                let tick = now()
+                                if lastPublishAt == nil || tick >= lastPublishAt!.advanced(by: publishInterval) {
+                                    lastPublishAt = tick
+                                    pendingPartial = nil
+                                    try await Self.publish(update, to: onPartial)
+                                } else {
+                                    pendingPartial = update
+                                }
+                            }
                         }
                         data.removeAll(keepingCapacity: false)
                     }
@@ -330,9 +352,21 @@ private actor TranslationHTTPTransport {
                     guard data.count < 2_097_152 else { throw TranslationStreamDecoder.Failure.tooLarge }
                     data.append(byte)
                 } else {
-                    if let update = try decoder.consume(byte: byte), let onPartial { try await Self.publish(update, to: onPartial) }
+                    if let update = try decoder.consume(byte: byte), let onPartial {
+                        let tick = now()
+                        if lastPublishAt == nil || tick >= lastPublishAt!.advanced(by: publishInterval) {
+                            lastPublishAt = tick
+                            pendingPartial = nil
+                            try await Self.publish(update, to: onPartial)
+                        } else {
+                            pendingPartial = update
+                        }
+                    }
                 }
                 if decoder.isTerminal { break }
+            }
+            if !decoder.isTerminal, let pendingPartial, let onPartial {
+                try await Self.publish(pendingPartial, to: onPartial)
             }
             try Task.checkCancellation()
             if isJSON == true {

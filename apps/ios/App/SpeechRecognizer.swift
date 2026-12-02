@@ -155,6 +155,7 @@ final class SpeechRecognizer: SpeechCapturing {
     private var audioEngine: AVAudioEngine?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
+    private var cachedRecognizers: [String: SFSpeechRecognizer] = [:]
     private var tapInstalled = false
     private var ownsAudioSession = false
 
@@ -196,8 +197,15 @@ final class SpeechRecognizer: SpeechCapturing {
                                       available: recognizer?.isAvailable == true, supportsLocal: recognizer?.supportsOnDeviceRecognition == true)
     }
 
+    private func cachedRecognizer(for locale: Locale) -> SFSpeechRecognizer? {
+        if let existing = cachedRecognizers[locale.identifier] { return existing }
+        guard let created = Self.matchingRecognizer(for: locale) else { return nil }
+        cachedRecognizers[locale.identifier] = created
+        return created
+    }
+
     func start(locale: Locale, onDeviceOnly: Bool, receive: @escaping @MainActor @Sendable (SpeechCaptureEvent) -> Void) throws -> Set<String> {
-        guard let recognizer = Self.matchingRecognizer(for: locale), recognizer.isAvailable else {
+        guard let recognizer = cachedRecognizer(for: locale), recognizer.isAvailable else {
             throw CaptureError(message: "当前语言的语音识别暂不可用。请点「原文语言」更换收音语言，或用键盘输入。")
         }
         guard !onDeviceOnly || recognizer.supportsOnDeviceRecognition else {
@@ -242,12 +250,14 @@ final class SpeechRecognizer: SpeechCapturing {
     }
 
     func endInput() {
+        // Signal end-of-audio first so SFSpeechRecognizer starts finalizing immediately
+        // instead of waiting behind AVAudioEngine and AVAudioSession teardown.
+        request?.endAudio()
+        request = nil
         if let audioEngine, audioEngine.isRunning { audioEngine.stop() }
         if tapInstalled { audioEngine?.inputNode.removeTap(onBus: 0); tapInstalled = false }
         audioEngine?.reset()
         audioEngine = nil
-        request?.endAudio()
-        request = nil
         if ownsAudioSession {
             let session = AVAudioSession.sharedInstance()
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
