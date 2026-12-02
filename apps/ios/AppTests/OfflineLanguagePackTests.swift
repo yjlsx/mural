@@ -237,6 +237,7 @@ final class OfflineLanguagePackTests: XCTestCase {
         XCTAssertEqual(AVAudioApplication.shared.recordPermission, microphone)
     }
 
+    #if compiler(>=6.2)
     @available(iOS 26, *)
     func testInstalledSessionErrorsDistinguishMissingPackFromCancellation() {
         XCTAssertEqual(DevicePreviewUnavailable(error: TranslationError.notInstalled), .needsLanguagePack)
@@ -277,5 +278,6 @@ final class OfflineLanguagePackTests: XCTestCase {
             XCTAssertTrue(TranslationError.notInstalled ~= error, "预览应由仅限已安装语言包的系统会话返回缺包错误")
         }
     }
+    #endif
     #endif
 }

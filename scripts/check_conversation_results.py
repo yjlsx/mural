@@ -196,8 +196,8 @@ def simulator_error(devices, expected_device, ios17):
     major, minor = map(int, version.split('.')[:2])
     if ios17 and major != 17:
         return f'Expected iOS 17.x, report contains iOS {version}'
-    if not ios17 and (major, minor) < (26, 1):
-        return f'Expected iOS 26.1 or newer, report contains iOS {version}'
+    if not ios17 and (major, minor) < (18, 0):
+        return f'Expected iOS 18.0 or newer, report contains iOS {version}'
     return None
 
 

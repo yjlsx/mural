@@ -39,10 +39,10 @@ def available_iphone(minimum_ios, *, ios_major=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     versions = parser.add_mutually_exclusive_group()
-    versions.add_argument("--minimum-ios", help="select the newest available runtime at or above major.minor (default 26.1)")
+    versions.add_argument("--minimum-ios", help="select the newest available runtime at or above major.minor (default 18.0)")
     versions.add_argument("--ios-major", type=int, help="select the oldest installed iPhone runtime within this major only")
     args = parser.parse_args()
-    minimum_ios = args.minimum_ios or (f"{args.ios_major}.0" if args.ios_major is not None else "26.1")
+    minimum_ios = args.minimum_ios or (f"{args.ios_major}.0" if args.ios_major is not None else "18.0")
     if not re.fullmatch(r"\d+\.\d+", minimum_ios):
         parser.error("--minimum-ios must use major.minor format")
     minimum = tuple(int(part) for part in minimum_ios.split("."))

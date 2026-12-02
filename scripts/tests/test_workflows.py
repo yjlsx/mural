@@ -25,7 +25,7 @@ class WorkflowTests(unittest.TestCase):
     def test_ipa_dispatch_runs_a_dedicated_macos_packaging_job(self):
         caller = (ROOT / '.github/workflows/build-ipa.yml').read_text(encoding='utf-8')
         self.assertIn('workflow_dispatch:', caller)
-        self.assertIn('runs-on: macos-26', caller)
+        self.assertIn('macos-15-intel', caller)
         self.assertIn('timeout-minutes: 40', caller)
         self.assertNotIn('uses: ./.github/workflows/checks.yml', caller)
         self.assertIn("swift test --package-path apps/ios", caller)

@@ -51,21 +51,37 @@ enum DeviceTranslationFeedback: Equatable {
     init(error: Error) {
         if error is CancellationError || (error as? CocoaError)?.code == .userCancelled || (error as? URLError)?.code == .cancelled {
             self = .cancelled
-        } else if #available(iOS 26, *), TranslationError.alreadyCancelled ~= error {
-            self = .cancelled
-        } else if #available(iOS 18, *), TranslationError.unableToIdentifyLanguage ~= error {
-            self = .failure("无法判断原文语言。请选定原文语言后再翻译。", recovery: .chooseSourceLanguage)
-        } else if #available(iOS 18, *), TranslationError.unsupportedSourceLanguage ~= error {
-            self = .failure("系统不支持此原文语言。请选择其他原文语言。", recovery: .chooseSourceLanguage)
-        } else if #available(iOS 18, *), TranslationError.unsupportedTargetLanguage ~= error {
-            self = .failure("系统不支持此目标语言。请选择其他目标语言。", recovery: .chooseTargetLanguage)
-        } else if #available(iOS 18, *), TranslationError.unsupportedLanguagePairing ~= error {
-            self = .failure("系统不支持这个翻译方向。请选择其他原文语言或目标语言。", recovery: .changeLanguagePair)
-        } else if #available(iOS 26, *), TranslationError.notInstalled ~= error {
-            self = .failure("所需语言包尚未就绪。请连接网络，在「设置 → 会话语言包」检查翻译方向并准备语言包。")
-        } else {
-            self = .failure("本机翻译未完成。请到「设置 → 会话语言包」检查语言包；首次下载需要联网。原文已保留。")
+            return
         }
+        #if compiler(>=6.2)
+        if #available(iOS 26, *), TranslationError.alreadyCancelled ~= error {
+            self = .cancelled
+            return
+        }
+        #endif
+        if #available(iOS 18, *), TranslationError.unableToIdentifyLanguage ~= error {
+            self = .failure("无法判断原文语言。请选定原文语言后再翻译。", recovery: .chooseSourceLanguage)
+            return
+        }
+        if #available(iOS 18, *), TranslationError.unsupportedSourceLanguage ~= error {
+            self = .failure("系统不支持此原文语言。请选择其他原文语言。", recovery: .chooseSourceLanguage)
+            return
+        }
+        if #available(iOS 18, *), TranslationError.unsupportedTargetLanguage ~= error {
+            self = .failure("系统不支持此目标语言。请选择其他目标语言。", recovery: .chooseTargetLanguage)
+            return
+        }
+        if #available(iOS 18, *), TranslationError.unsupportedLanguagePairing ~= error {
+            self = .failure("系统不支持这个翻译方向。请选择其他原文语言或目标语言。", recovery: .changeLanguagePair)
+            return
+        }
+        #if compiler(>=6.2)
+        if #available(iOS 26, *), TranslationError.notInstalled ~= error {
+            self = .failure("所需语言包尚未就绪。请连接网络，在「设置 → 会话语言包」检查翻译方向并准备语言包。")
+            return
+        }
+        #endif
+        self = .failure("本机翻译未完成。请到「设置 → 会话语言包」检查语言包；首次下载需要联网。原文已保留。")
     }
 }
 
@@ -73,10 +89,21 @@ enum DevicePreviewUnavailable: Error, Equatable {
     case needsLanguagePack, unsupportedPair, unknown
 
     init?(error: Error) {
-        if let reason = error as? Self { self = reason }
-        else if #available(iOS 26, *), TranslationError.notInstalled ~= error { self = .needsLanguagePack }
-        else if #available(iOS 18, *), TranslationError.unsupportedSourceLanguage ~= error || TranslationError.unsupportedTargetLanguage ~= error || TranslationError.unsupportedLanguagePairing ~= error { self = .unsupportedPair }
-        else { return nil }
+        if let reason = error as? Self {
+            self = reason
+            return
+        }
+        #if compiler(>=6.2)
+        if #available(iOS 26, *), TranslationError.notInstalled ~= error {
+            self = .needsLanguagePack
+            return
+        }
+        #endif
+        if #available(iOS 18, *), TranslationError.unsupportedSourceLanguage ~= error || TranslationError.unsupportedTargetLanguage ~= error || TranslationError.unsupportedLanguagePairing ~= error {
+            self = .unsupportedPair
+            return
+        }
+        return nil
     }
 
     var message: String {
@@ -92,10 +119,13 @@ enum DevicePreviewUnavailable: Error, Equatable {
 struct DeviceTranslationJob: View {
     let request: DeviceTranslationRequest
     let finish: @MainActor (DeviceTranslationRequest, Result<TurnTranslation, Error>) -> Void
+    #if compiler(>=6.2)
     @State private var installedSession: TranslationSession?
+    #endif
     @State private var verifiedInstalledPack = false
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        #if compiler(>=6.2)
         if #available(iOS 26, *), request.requiresInstalledPack, let source = request.pair.source {
             Color.clear.task { @MainActor in
                 guard !Task.isCancelled else { return }
@@ -106,7 +136,16 @@ struct DeviceTranslationJob: View {
                 installedSession?.cancel()
                 installedSession = nil
             }
-        } else if request.requiresInstalledPack {
+        } else {
+            standardTaskBody
+        }
+        #else
+        standardTaskBody
+        #endif
+    }
+
+    @ViewBuilder private var standardTaskBody: some View {
+        if request.requiresInstalledPack {
             if verifiedInstalledPack {
                 Color.clear.translationTask(source: request.pair.source, target: request.pair.target) { session in
                     await translate(using: session)

@@ -2,6 +2,16 @@ name: Build unsigned IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: GitHub-hosted macOS runner image (Intel avoids arm64 queue delays)
+        type: choice
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-26-intel
+          - macos-15
+          - macos-26
 
 permissions:
   contents: read
@@ -12,7 +22,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 40
     env:
       CHECK_ARCHIVE: .build/Mural-check.xcarchive

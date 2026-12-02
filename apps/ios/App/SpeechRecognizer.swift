@@ -205,7 +205,12 @@ final class SpeechRecognizer: SpeechCapturing {
         }
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.record, mode: .measurement, options: [.allowBluetoothHFP])
+            #if compiler(>=6.2)
+            let bluetoothOption: AVAudioSession.CategoryOptions = .allowBluetoothHFP
+            #else
+            let bluetoothOption: AVAudioSession.CategoryOptions = .allowBluetooth
+            #endif
+            try session.setCategory(.record, mode: .measurement, options: [bluetoothOption])
             try session.setActive(true)
             ownsAudioSession = true
             let initialInputs = inputRoute.portIDs

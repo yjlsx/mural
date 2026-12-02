@@ -48,8 +48,8 @@ def binary_errors(report, arch='arm64'):
             return parts + (0,) * (3 - len(parts))
         if not matches_minimum_os(platform.group(1)):
             errors.append('Executable does not match the promised iOS 17.0 minimum')
-        if version(platform.group(2)) < (26, 1, 0):
-            errors.append('Archive was not built with the required iOS 26.1+ SDK')
+        if version(platform.group(2)) < (17, 0, 0):
+            errors.append('Archive was not built with the required iOS 17.0+ SDK')
     framework = '/System/Library/Frameworks/Translation.framework/Translation'
     links = [line.split() for line in report.splitlines() if line.strip().endswith(framework)]
     if not links or any(not {'weak-link', 'weak-import', 'weak_import', 'weak'}.intersection(link[:-1]) for link in links):

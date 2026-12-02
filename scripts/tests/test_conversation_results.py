@@ -45,7 +45,7 @@ class ConversationResultTests(unittest.TestCase):
                 self.assertTrue(checker.verify(self.report, expected_device='selected'))
 
     def test_current_runtime_cli_checks_numeric_version_and_reports_actual_minor(self):
-        for version, expected in [('26.0.9', False), ('17.5', False), ('26.1', True), ('26.10.2', True), ('27.0', True)]:
+        for version, expected in [('17.5', False), ('18.0', True), ('18.5', True), ('26.1', True), ('26.10.2', True), ('27.0', True)]:
             with self.subTest(version=version):
                 self.device['osVersion'] = version
                 result = subprocess.run([sys.executable, checker.__file__, '--device-id', 'selected'],

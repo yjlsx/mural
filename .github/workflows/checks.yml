@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   swift-core:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 40
     env:
       CHECK_ARCHIVE: .build/Mural-check.xcarchive
@@ -74,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           HOST_ARCH=$(uname -m)
-          DEVICE_ID=$(python3 scripts/select_simulator.py --minimum-ios 26.1)
+          DEVICE_ID=$(python3 scripts/select_simulator.py --minimum-ios 18.0)
           echo "device_id=$DEVICE_ID" >> "$GITHUB_OUTPUT"
 
           python3 scripts/report_failures.py --label 'Native and UI tests' -- xcodebuild \

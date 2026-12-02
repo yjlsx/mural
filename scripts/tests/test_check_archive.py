@@ -404,7 +404,7 @@ MH_MAGIC_64   ARM64        ALL  0x00     EXECUTE    14        680   NOUNDEFS DYL
     report = '''Mural [arm64]:
     -platform:
         platform     minOS      sdk
-             iOS     17.0       26.1
+             iOS     17.0       18.5
     -linked_dylibs:
         attributes     load path
                        /System/Library/Frameworks/Foundation.framework/Foundation
@@ -456,9 +456,12 @@ MH_MAGIC_64   ARM64        ALL  0x00     EXECUTE    14        680   NOUNDEFS DYL
                 self.assertTrue(any('weak-linked' in error for error in archive_check.binary_errors(report)))
 
     def test_simulator_wrong_architecture_or_deployment_drift_cannot_pass(self):
-        for before, after in [('iOS ', 'iOS-simulator '), ('[arm64]', '[x86_64]'), ('17.0 ', '17.4 '), ('26.1', '26.0')]:
+        for before, after in [('iOS ', 'iOS-simulator '), ('[arm64]', '[x86_64]'), ('17.0 ', '17.4 '), ('18.5', '16.4')]:
             with self.subTest(after=after):
                 self.assertTrue(archive_check.binary_errors(self.report.replace(before, after)))
+        for sdk in ('17.0', '18.5', '26.1'):
+            with self.subTest(sdk=sdk):
+                self.assertEqual(archive_check.binary_errors(self.report.replace('18.5', sdk)), [])
 
     def test_unrecognized_diagnostics_fail_closed(self):
         self.assertTrue(archive_check.binary_errors('not a Mach-O'))

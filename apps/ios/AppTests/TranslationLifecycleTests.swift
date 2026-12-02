@@ -2116,7 +2116,11 @@ final class TranslationLifecycleTests: XCTestCase {
         let preview = try await startDevicePreview("At five", model: model, capture: capture)
         capture.receive?(.partial("At five tonight"))
         let missingPack: Error
+        #if compiler(>=6.2)
         if #available(iOS 26, *) { missingPack = TranslationError.notInstalled } else { missingPack = DevicePreviewUnavailable.needsLanguagePack }
+        #else
+        missingPack = DevicePreviewUnavailable.needsLanguagePack
+        #endif
         model.finishDeviceRequest(preview, result: .failure(missingPack))
         XCTAssertEqual(model.previewInterruption, .finishLocally(DevicePreviewUnavailable.needsLanguagePack.message))
         XCTAssertFalse(model.livePreviewsEnabled)
@@ -2362,7 +2366,11 @@ final class TranslationLifecycleTests: XCTestCase {
         capture.receive?(.final(pending.text))
         model.updateScenePhase(.inactive)
         let missingPack: Error
+        #if compiler(>=6.2)
         if #available(iOS 26, *) { missingPack = TranslationError.notInstalled } else { missingPack = DevicePreviewUnavailable.needsLanguagePack }
+        #else
+        missingPack = DevicePreviewUnavailable.needsLanguagePack
+        #endif
         model.finishDeviceRequest(pending, result: .failure(missingPack))
         XCTAssertEqual(model.deviceRequest?.id, pending.id)
         model.updateScenePhase(.active)
