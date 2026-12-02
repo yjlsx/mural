@@ -127,7 +127,7 @@ final class TranslationViewModel: ObservableObject {
     }
     @Published private(set) var speakingTurn: TranslationRecord?
     var speakingTurnID: UUID? { speakingTurn?.id }
-    var isSlowReplay: Bool { activeSpeech?.slowReplay == true }
+    var isSlowReplay: Bool { activeSpeech?.slowReplay == true || activeProviderSpeech?.slowReplay == true }
     @Published private(set) var playbackIssue: TurnPlaybackIssue? {
         didSet {
             guard let issue = playbackIssue else { return }
@@ -253,6 +253,9 @@ final class TranslationViewModel: ObservableObject {
     private var captureInputPorts: Set<String> = []
     private var deferredDeviceResult: Result<TurnTranslation, Error>?
     private var activeSpeech: (utterance: AVSpeechUtterance, route: TurnOutputRoute, slowReplay: Bool)?
+    private let providerAudioPlayer = ProviderAudioPlayer()
+    private var providerSpeechTask: Task<Void, Never>?
+    private var activeProviderSpeech: (token: UUID, route: TurnOutputRoute, slowReplay: Bool)?
     private var automaticPlaybackRoute: TurnOutputRoute?
     private var pendingPlaybackRoute: (turnID: UUID, route: TurnOutputRoute, canConfirm: Bool)?
     private let credentialService: String
@@ -315,6 +318,13 @@ final class TranslationViewModel: ObservableObject {
         providerSpeechMode = (!initialUsesSystem && configuration.hasApprovedEndpoint) ? configuration.providerSpeechMode : nil
         self.speechOutput.onEnd = { [weak self] utterance, reason in
             guard let self, activeSpeech?.utterance === utterance else { return }
+            switch reason {
+            case .finished: endSpeech(stopOutput: false)
+            case .cancelled: interruptPlayback(stopOutput: false)
+            }
+        }
+        self.providerAudioPlayer.onEnd = { [weak self] token, reason in
+            guard let self, activeProviderSpeech?.token == token else { return }
             switch reason {
             case .finished: endSpeech(stopOutput: false)
             case .cancelled: interruptPlayback(stopOutput: false)
@@ -412,6 +422,7 @@ final class TranslationViewModel: ObservableObject {
     func removeTranslationKey() throws {
         try requireReadableKeychain()
         try TranslationKeychain.remove(service: credentialService)
+        api.clearSpeechCache()
         suspend()
         turnRecovery = nil
         translatedText = ""
@@ -614,7 +625,10 @@ final class TranslationViewModel: ObservableObject {
         case .inactive where deviceRequest != nil:
             interruptPlayback(stopOutput: true)
         default:
-            if phase == .background { setCredentialStatus(.unavailable) }
+            if phase == .background {
+                api.clearSpeechCache()
+                setCredentialStatus(.unavailable)
+            }
             interruptPlayback(stopOutput: true)
             suspendCaptureAndTranslation(keepPermissionRecovery: true)
         }
@@ -1047,6 +1061,7 @@ final class TranslationViewModel: ObservableObject {
     func mediaServicesWereReset() {
         recognizer.discardCaptureAfterMediaReset()
         speechOutput.discardPlaybackAfterMediaReset()
+        providerAudioPlayer.discardAfterMediaReset()
         interruptPlayback(stopOutput: false, message: "系统音频服务已重启，本段朗读已停止。点喇叭可从头重播。")
         interruptCapture("系统音频服务已重启，已停止聆听")
     }
@@ -1078,8 +1093,8 @@ final class TranslationViewModel: ObservableObject {
     }
 
     func audioRouteChanged(_ reason: AVAudioSession.RouteChangeReason) {
-        if let activeSpeech {
-            guard reason == .oldDeviceUnavailable || speechOutput.outputRoute != activeSpeech.route else { return }
+        if let activeRoute = activeSpeech?.route ?? activeProviderSpeech?.route {
+            guard reason == .oldDeviceUnavailable || speechOutput.outputRoute != activeRoute else { return }
             interruptPlayback(stopOutput: true, reason: .checkOutput, message: "播放设备已变更，本段已停止。确认声音输出位置后，点喇叭可从头播放。")
             return
         }
@@ -1129,11 +1144,22 @@ final class TranslationViewModel: ObservableObject {
     }
 
     private func endSpeech(stopOutput: Bool) {
-        guard activeSpeech != nil else { return }
+        let hadSystem = activeSpeech != nil
+        let hadProvider = activeProviderSpeech != nil || providerSpeechTask != nil
+        guard hadSystem || hadProvider else { return }
         activeSpeech = nil
+        activeProviderSpeech = nil
+        providerSpeechTask?.cancel()
+        providerSpeechTask = nil
         speakingTurn = nil
-        if stopOutput { speechOutput.stop() }
-        speechOutput.releaseAudio()
+        if hadSystem {
+            if stopOutput { speechOutput.stop() }
+            speechOutput.releaseAudio()
+        }
+        if hadProvider {
+            if stopOutput { providerAudioPlayer.stop() }
+            providerAudioPlayer.releaseAudio()
+        }
     }
 
     private func cancelCaptureTimeout() {
@@ -1200,6 +1226,27 @@ final class TranslationViewModel: ObservableObject {
         automaticPlaybackRoute = route.isIdentified ? route : nil
     }
 
+    var canUseProviderSpeech: Bool {
+        !usesSystemTranslation && !needsProviderSetup && configuration.speechURL != nil
+    }
+
+    func synthesizeAuditionSpeech(text: String, preferences: SpeechPreferences) async throws -> Data {
+        guard !usesSystemTranslation, configuration.hasApprovedEndpoint else {
+            throw TranslationAPIError(message: "请先在「设置」中配置并保存自选接口。")
+        }
+        guard let apiKey = readApprovedProviderKey() else {
+            throw TranslationAPIError(message: credentialFeedback("请先为此接口保存 API Key。"))
+        }
+        return try await api.synthesizeSpeech(
+            text: text,
+            configuration: configuration,
+            apiKey: apiKey,
+            model: preferences.providerSpeechModel,
+            voice: preferences.providerVoice,
+            speed: preferences.rate.providerSpeed
+        )
+    }
+
     private func speak(_ turn: TranslationRecord, slowly: Bool = false, expectedRoute: TurnOutputRoute? = nil) {
         guard scenePhase == .active else { return }
         guard speechPhase == .idle else {
@@ -1210,9 +1257,85 @@ final class TranslationViewModel: ObservableObject {
         let pending = pendingPlaybackRoute.flatMap { $0.turnID == turn.id ? $0 : nil }
         if expectedRoute == nil { automaticPlaybackRoute = nil }
         stopSpeaking()
+        var preferences = speechPreferences
+        if slowly { preferences.rate = .slow }
+        if preferences.engine == .provider,
+           !usesSystemTranslation,
+           !needsProviderSetup,
+           let apiKey = readApprovedProviderKey() {
+            speakWithProvider(turn, preferences: preferences, apiKey: apiKey, priorRoute: priorRoute, pending: pending, expectedRoute: expectedRoute, slowly: slowly)
+            return
+        }
+        speakWithSystem(turn, preferences: preferences, priorRoute: priorRoute, pending: pending, expectedRoute: expectedRoute, slowly: slowly)
+    }
+
+    private func speakWithProvider(
+        _ turn: TranslationRecord,
+        preferences: SpeechPreferences,
+        apiKey: String,
+        priorRoute: TurnOutputRoute,
+        pending: (turnID: UUID, route: TurnOutputRoute, canConfirm: Bool)?,
+        expectedRoute: TurnOutputRoute?,
+        slowly: Bool
+    ) {
+        let route = speechOutput.outputRoute
+        guard route.isIdentified else {
+            playbackIssue = TurnPlaybackIssue(turnID: turn.id, reason: .unavailable, message: TurnSpeechError.unavailableOutput.localizedDescription)
+            return
+        }
+        let added = route.newSharedDestinations(after: priorRoute)
+        let holdPlayback: Bool
+        if let expectedRoute { holdPlayback = route != expectedRoute || !added.isEmpty }
+        else if let pending { holdPlayback = !pending.canConfirm || route != pending.route }
+        else { holdPlayback = !added.isEmpty }
+        if holdPlayback {
+            pendingPlaybackRoute = (turn.id, route, true)
+            let destination = added.isEmpty ? "播放设备已改变" : "声音输出已切换或新增：\(added.joined(separator: "、"))"
+            let message = "\(destination)，本段未播放。确认允许在那里播放后，再点本段喇叭；不确定时可到控制中心查看。"
+            playbackIssue = TurnPlaybackIssue(turnID: turn.id, reason: .checkOutput, message: message)
+            return
+        }
+        let token = UUID()
+        let snapshotConfiguration = configuration
+        activeProviderSpeech = (token, route, slowly)
+        speakingTurn = turn
+        providerSpeechTask = Task { [weak self, api] in
+            do {
+                let data = try await api.synthesizeSpeech(
+                    text: turn.translatedText,
+                    configuration: snapshotConfiguration,
+                    apiKey: apiKey,
+                    model: preferences.providerSpeechModel,
+                    voice: preferences.providerVoice,
+                    speed: preferences.rate.providerSpeed
+                )
+                guard let self, !Task.isCancelled, self.activeProviderSpeech?.token == token, self.scenePhase == .active else { return }
+                self.providerSpeechTask = nil
+                try self.providerAudioPlayer.play(data: data, token: token)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard let self, !Task.isCancelled, self.activeProviderSpeech?.token == token else { return }
+                self.endSpeech(stopOutput: true)
+                var fallback = preferences
+                fallback.engine = .system
+                self.speakWithSystem(turn, preferences: fallback, priorRoute: route, pending: nil, expectedRoute: nil, slowly: slowly)
+                if self.playbackIssue == nil {
+                    self.noticeMessage = "当前接口暂不支持 AI 朗读，已改用本机声音朗读。"
+                }
+            }
+        }
+    }
+
+    private func speakWithSystem(
+        _ turn: TranslationRecord,
+        preferences: SpeechPreferences,
+        priorRoute: TurnOutputRoute,
+        pending: (turnID: UUID, route: TurnOutputRoute, canConfirm: Bool)?,
+        expectedRoute: TurnOutputRoute?,
+        slowly: Bool
+    ) {
         do {
-            var preferences = speechPreferences
-            if slowly { preferences.rate = .slow }
             let utterance = try speechOutput.preparePlayback(for: turn, preferences: preferences)
             let route = speechOutput.outputRoute
             guard route.isIdentified else {

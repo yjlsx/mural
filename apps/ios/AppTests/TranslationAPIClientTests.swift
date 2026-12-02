@@ -12,14 +12,15 @@ final class TranslationAPIClientTests: XCTestCase {
         status: Int = 200,
         finishes: Bool = true,
         forModels: Bool = false,
+        forSpeech: Bool = false,
         redirectTo: URL? = nil,
         headers: [String: String] = [:],
         now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock().now },
         onStop: (() -> Void)? = nil
     ) -> (TranslationAPIClient, TranslationConfiguration, TranslationResponseFixture) {
         var configuration = TranslationConfiguration(baseURL: "https://example.invalid/\(UUID().uuidString)/v1", service: .custom)
-        let endpoint = (forModels ? configuration.modelsURL : configuration.endpointURL)!
-        configuration.approvedEndpoint = forModels ? nil : endpoint.absoluteString
+        let endpoint = (forModels ? configuration.modelsURL : (forSpeech ? configuration.speechURL : configuration.endpointURL))!
+        configuration.approvedEndpoint = forModels ? nil : configuration.endpointURL?.absoluteString
         let fixture = TranslationResponseFixture(body: body, contentType: contentType, status: status, finishes: finishes, redirectTo: redirectTo, headers: headers, onStop: onStop)
         TranslationResponseProtocol.register(fixture, for: endpoint)
         let redirectFixture = redirectTo.map { url in
@@ -821,6 +822,97 @@ final class TranslationAPIClientTests: XCTestCase {
             XCTAssertTrue(updates.isEmpty)
         }
     }
+
+    func testSynthesizeSpeechPostsAuthenticatedRequestCachesRepliesAndHonorsCacheClear() async throws {
+        let fakeMP3 = Data([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        let (api, configuration, fixture) = makeClient(body: fakeMP3, contentType: "audio/mpeg", forSpeech: true)
+
+        let first = try await api.synthesizeSpeech(
+            text: "你好世界",
+            configuration: configuration,
+            apiKey: "speech-fixture",
+            model: "tts-1-hd",
+            voice: "coral",
+            speed: 1.0
+        )
+        XCTAssertEqual(first, fakeMP3)
+        XCTAssertEqual(fixture.requestCount, 1)
+        let request = try XCTUnwrap(fixture.lastRequest)
+        XCTAssertEqual(request.url, configuration.speechURL)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer speech-fixture")
+        XCTAssertEqual(request.cachePolicy, .reloadIgnoringLocalCacheData)
+        XCTAssertFalse(request.httpShouldHandleCookies)
+        let bodyData = try XCTUnwrap(fixture.lastRequestBody)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
+        XCTAssertEqual(payload["model"] as? String, "tts-1-hd")
+        XCTAssertEqual(payload["voice"] as? String, "coral")
+        XCTAssertEqual(payload["input"] as? String, "你好世界")
+        XCTAssertEqual(payload["response_format"] as? String, "mp3")
+        XCTAssertEqual(payload["speed"] as? Double, 1.0)
+
+        let cached = try await api.synthesizeSpeech(
+            text: "你好世界",
+            configuration: configuration,
+            apiKey: "speech-fixture",
+            model: "tts-1-hd",
+            voice: "coral",
+            speed: 1.0
+        )
+        XCTAssertEqual(cached, fakeMP3)
+        XCTAssertEqual(fixture.requestCount, 1)
+
+        api.clearSpeechCache()
+        let refetched = try await api.synthesizeSpeech(
+            text: "你好世界",
+            configuration: configuration,
+            apiKey: "speech-fixture",
+            model: "tts-1-hd",
+            voice: "coral",
+            speed: 1.0
+        )
+        XCTAssertEqual(refetched, fakeMP3)
+        XCTAssertEqual(fixture.requestCount, 2)
+    }
+
+    func testSynthesizeSpeechRejectsUnapprovedEndpointAndNonAudioResponses() async {
+        let (api, approved, fixture) = makeClient(body: Data([0x49, 0x44, 0x33]), contentType: "audio/mpeg", forSpeech: true)
+        var unapproved = approved
+        unapproved.approvedEndpoint = nil
+        var system = approved
+        system.service = .system
+        for config in [unapproved, system] {
+            do {
+                _ = try await api.synthesizeSpeech(text: "Hello", configuration: config, apiKey: "fixture", model: "tts-1", voice: "nova", speed: 1.0)
+                XCTFail("Unapproved endpoint must not send speech requests")
+            } catch {
+                XCTAssertTrue(error is TranslationAPIError)
+            }
+        }
+        XCTAssertEqual(fixture.requestCount, 0)
+
+        let (notFoundAPI, notFoundConfig, notFoundFixture) = makeClient(body: Data(), contentType: "application/json", status: 404, forSpeech: true)
+        do {
+            _ = try await notFoundAPI.synthesizeSpeech(text: "Hello", configuration: notFoundConfig, apiKey: "fixture", model: "tts-1", voice: "nova", speed: 1.0)
+            XCTFail("404 must fail")
+        } catch {
+            XCTAssertTrue((error as? TranslationAPIError)?.message.contains("404") == true)
+        }
+        XCTAssertEqual(notFoundFixture.requestCount, 1)
+
+        for (contentType, body) in [
+            ("application/json", Data(#"{"error":{"message":"unsupported"}}"#.utf8)),
+            ("application/octet-stream", Data(#"{"error":{"message":"unsupported"}}"#.utf8))
+        ] {
+            let (badAPI, badConfig, _) = makeClient(body: body, contentType: contentType, forSpeech: true)
+            do {
+                _ = try await badAPI.synthesizeSpeech(text: "Hello", configuration: badConfig, apiKey: "fixture", model: "tts-1", voice: "nova", speed: 1.0)
+                XCTFail("Non-audio response must fail")
+            } catch {
+                XCTAssertEqual((error as? TranslationAPIError)?.message, "接口返回的不是音频数据。")
+            }
+        }
+    }
 }
 
 @MainActor
@@ -862,6 +954,7 @@ private final class TranslationResponseFixture: @unchecked Sendable {
     private let lock = NSLock()
     private var requests = 0
     private var recordedRequest: URLRequest?
+    private var recordedBody: Data?
 
     init(body: Data, contentType: String?, status: Int, finishes: Bool, redirectTo: URL?, headers: [String: String] = [:], onStop: (() -> Void)?) {
         self.body = body
@@ -875,7 +968,31 @@ private final class TranslationResponseFixture: @unchecked Sendable {
 
     var requestCount: Int { lock.withLock { requests } }
     var lastRequest: URLRequest? { lock.withLock { recordedRequest } }
-    func recordRequest(_ request: URLRequest) { lock.withLock { requests += 1; recordedRequest = request } }
+    var lastRequestBody: Data? { lock.withLock { recordedBody } }
+    func recordRequest(_ request: URLRequest) {
+        let capturedBody: Data?
+        if let httpBody = request.httpBody {
+            capturedBody = httpBody
+        } else if let stream = request.httpBodyStream {
+            stream.open()
+            var data = Data()
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                data.append(buffer, count: count)
+            }
+            stream.close()
+            capturedBody = data
+        } else {
+            capturedBody = nil
+        }
+        lock.withLock {
+            requests += 1
+            recordedRequest = request
+            recordedBody = capturedBody
+        }
+    }
 }
 
 private final class TranslationResponseProtocol: URLProtocol, @unchecked Sendable {

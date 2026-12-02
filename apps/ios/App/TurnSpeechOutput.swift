@@ -95,6 +95,7 @@ final class SystemTurnSpeechOutput: NSObject, TurnSpeechOutput, AVSpeechSynthesi
         let utterance = AVSpeechUtterance(string: turn.translatedText)
         utterance.voice = voice
         utterance.rate = Float(preferences.rate.value)
+        utterance.pitchMultiplier = Float(preferences.pitch.multiplier)
         return utterance
     }
 
@@ -118,5 +119,80 @@ final class SystemTurnSpeechOutput: NSObject, TurnSpeechOutput, AVSpeechSynthesi
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         Task { @MainActor [weak self] in self?.onEnd?(utterance, .cancelled) }
+    }
+}
+
+@MainActor
+final class ProviderAudioPlayer: NSObject, AVAudioPlayerDelegate {
+    var onEnd: ((UUID, TurnSpeechEnd) -> Void)?
+    private var player: AVAudioPlayer?
+    private var activeToken: UUID?
+    private var ownsAudioSession = false
+
+    func play(data: Data, token: UUID) throws {
+        stop()
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+            try session.setActive(true)
+            ownsAudioSession = true
+        } catch {
+            throw TurnSpeechError.unavailableOutput
+        }
+        let audioPlayer: AVAudioPlayer
+        do {
+            audioPlayer = try AVAudioPlayer(data: data)
+        } catch {
+            releaseAudio()
+            throw TurnSpeechError.unavailableOutput
+        }
+        audioPlayer.delegate = self
+        audioPlayer.prepareToPlay()
+        guard audioPlayer.play() else {
+            releaseAudio()
+            throw TurnSpeechError.unavailableOutput
+        }
+        player = audioPlayer
+        activeToken = token
+    }
+
+    func stop() {
+        player?.delegate = nil
+        player?.stop()
+        player = nil
+        activeToken = nil
+    }
+
+    func releaseAudio() {
+        guard ownsAudioSession else { return }
+        ownsAudioSession = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    func discardAfterMediaReset() {
+        ownsAudioSession = false
+        player?.delegate = nil
+        player = nil
+        activeToken = nil
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        let finishedID = ObjectIdentifier(player)
+        Task { @MainActor [weak self] in
+            guard let self, let current = self.player, ObjectIdentifier(current) == finishedID, let token = self.activeToken else { return }
+            self.player = nil
+            self.activeToken = nil
+            self.onEnd?(token, .finished)
+        }
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        let failedID = ObjectIdentifier(player)
+        Task { @MainActor [weak self] in
+            guard let self, let current = self.player, ObjectIdentifier(current) == failedID, let token = self.activeToken else { return }
+            self.player = nil
+            self.activeToken = nil
+            self.onEnd?(token, .cancelled)
+        }
     }
 }

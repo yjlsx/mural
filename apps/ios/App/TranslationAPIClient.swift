@@ -73,6 +73,8 @@ protocol TranslationAPIProviding {
     func translate(text: String, configuration: TranslationConfiguration, apiKey: String?, onPartial: TranslationPartialHandler?) async throws -> String
     func translate(text: String, configuration: TranslationConfiguration, apiKey: String?, context: [TranslationContextTurn], onPartial: TranslationPartialHandler?) async throws -> String
     func testConnection(configuration: TranslationConfiguration, apiKey: String?) async throws
+    func synthesizeSpeech(text: String, configuration: TranslationConfiguration, apiKey: String?, model: String, voice: String, speed: Double) async throws -> Data
+    func clearSpeechCache()
 }
 
 extension TranslationAPIProviding {
@@ -83,11 +85,18 @@ extension TranslationAPIProviding {
     func testConnection(configuration: TranslationConfiguration, apiKey: String?) async throws {
         _ = try await translate(text: "请仅回复 OK。", configuration: configuration, apiKey: apiKey, onPartial: nil)
     }
+
+    func synthesizeSpeech(text: String, configuration: TranslationConfiguration, apiKey: String?, model: String, voice: String, speed: Double) async throws -> Data {
+        throw TranslationAPIError(message: "当前接口暂不支持 AI 朗读。")
+    }
+
+    func clearSpeechCache() {}
 }
 
 @MainActor
 final class TranslationAPIClient: TranslationAPIProviding {
     private let transport: TranslationHTTPTransport
+    private var speechCacheGeneration: UInt64 = 0
 
     init(session: URLSession? = nil, now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock().now }) {
         transport = TranslationHTTPTransport(session: session ?? URLSession(configuration: Self.providerSessionConfiguration()), now: now)
@@ -167,6 +176,42 @@ final class TranslationAPIClient: TranslationAPIProviding {
             onPartial: onPartial
         )
     }
+
+    func synthesizeSpeech(text: String, configuration: TranslationConfiguration, apiKey: String?, model: String, voice: String, speed: Double) async throws -> Data {
+        guard configuration.service == .custom, configuration.hasApprovedEndpoint, let endpoint = configuration.speechURL else {
+            throw TranslationAPIError(message: "请先在设置中配置并授权自选接口。")
+        }
+        let cleanedKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !cleanedKey.isEmpty else { throw TranslationAPIError(message: "请先在设置中填写 API Key。") }
+        let cleanedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanedText.isEmpty else { throw TranslationAPIError(message: "没有可朗读的译文。") }
+        let clampedSpeed = min(4.0, max(0.25, speed))
+        let chosenModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let chosenVoice = voice.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveModel = chosenModel.isEmpty ? ProviderSpeechVoice.defaultModel : chosenModel
+        let effectiveVoice = chosenVoice.isEmpty ? ProviderSpeechVoice.defaultID : chosenVoice
+
+        var request = providerRequest(to: endpoint, apiKey: cleanedKey)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("audio/mpeg, audio/aac, audio/wav, audio/*", forHTTPHeaderField: "Accept")
+        let body: [String: Any] = [
+            "model": effectiveModel,
+            "input": String(cleanedText.prefix(4_096)),
+            "voice": effectiveVoice,
+            "response_format": "mp3",
+            "speed": clampedSpeed
+        ]
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let cacheKey = "\(endpoint.absoluteString)|\(effectiveModel)|\(effectiveVoice)|\(String(format: "%.2f", clampedSpeed))|\(cleanedText)"
+        return try await transport.audioData(for: request, cacheKey: cacheKey, generation: speechCacheGeneration)
+    }
+
+    func clearSpeechCache() {
+        speechCacheGeneration &+= 1
+        let generation = speechCacheGeneration
+        Task { await transport.clearSpeechCache(through: generation) }
+    }
 }
 
 private actor TranslationHTTPTransport {
@@ -174,6 +219,8 @@ private actor TranslationHTTPTransport {
     private let redirectPolicy = TranslationRedirectPolicy()
     private let now: @Sendable () -> ContinuousClock.Instant
     private var retryWindows: [URL: ProviderRetryWindow] = [:]
+    private var speechCache: [(key: String, data: Data)] = []
+    private var speechCacheGeneration: UInt64 = 0
 
     init(session: URLSession, now: @escaping @Sendable () -> ContinuousClock.Instant) {
         self.session = session
@@ -203,6 +250,61 @@ private actor TranslationHTTPTransport {
             throw TranslationAPIError(message: "此地址返回了网页，不是翻译 API。请核对服务商提供的 Base URL，不要填写官网登录地址。", recovery: .checkProvider)
         }
         return (bytes, http)
+    }
+
+    func clearSpeechCache(through generation: UInt64) {
+        guard generation >= speechCacheGeneration else { return }
+        speechCacheGeneration = generation
+        speechCache.removeAll()
+    }
+
+    func audioData(for request: URLRequest, cacheKey: String, generation: UInt64) async throws -> Data {
+        if generation > speechCacheGeneration {
+            speechCacheGeneration = generation
+            speechCache.removeAll()
+        }
+        if generation == speechCacheGeneration, let index = speechCache.firstIndex(where: { $0.key == cacheKey }) {
+            let hit = speechCache.remove(at: index)
+            speechCache.append(hit)
+            return hit.data
+        }
+        let (bytes, http) = try await open(request)
+        let task = bytes.task
+        defer { task.cancel() }
+        try Task.checkCancellation()
+        if http.statusCode == 404 || http.statusCode == 405 {
+            throw TranslationAPIError(message: "当前接口未提供 AI 语音合成接口（HTTP \(http.statusCode)）。")
+        }
+        guard (200..<300).contains(http.statusCode) else { throw Self.providerError(status: http.statusCode) }
+        if let mime = http.mimeType?.lowercased(), mime == "application/json" || mime.hasSuffix("+json") || mime.hasPrefix("text/") {
+            throw TranslationAPIError(message: "接口返回的不是音频数据。")
+        }
+        let audio = try await withTaskCancellationHandler {
+            var data = Data()
+            if http.expectedContentLength > 0 {
+                data.reserveCapacity(min(Int(http.expectedContentLength), 524_288))
+            }
+            for try await byte in bytes {
+                if data.count & 4095 == 0 { try Task.checkCancellation() }
+                guard data.count < 8_388_608 else { throw TranslationAPIError(message: "音频响应过大。") }
+                data.append(byte)
+            }
+            try Task.checkCancellation()
+            guard !data.isEmpty else { throw TranslationAPIError(message: "接口没有返回可播放的音频。") }
+            if data.first == UInt8(ascii: "{"),
+               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               object["error"] != nil {
+                throw TranslationAPIError(message: "接口返回的不是音频数据。")
+            }
+            return data
+        } onCancel: {
+            task.cancel()
+        }
+        if generation == speechCacheGeneration {
+            if speechCache.count >= 24 { speechCache.removeFirst() }
+            speechCache.append((key: cacheKey, data: audio))
+        }
+        return audio
     }
 
     func modelNames(for request: URLRequest) async throws -> [String] {

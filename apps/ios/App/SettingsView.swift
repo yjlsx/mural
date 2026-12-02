@@ -94,7 +94,16 @@ struct SettingsView: View {
                     Picker("语速", selection: Binding(get: { model.speechPreferences.rate }, set: { value in model.updateSpeechPreferences { $0.rate = value } })) {
                         ForEach(SpeechRate.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
-                    NavigationLink("按语言选择声音") { TurnVoiceSettings(model: model) }
+                    NavigationLink {
+                        TurnVoiceSettings(model: model)
+                    } label: {
+                        LabeledContent(
+                            "按语言选择声音",
+                            value: model.speechPreferences.engine == .provider
+                                ? "AI · \(ProviderSpeechVoice.displayName(for: model.speechPreferences.providerVoice))"
+                                : "本机 · \(model.speechPreferences.pitch.title)"
+                        )
+                    }
                 } header: { Text("朗读") } footer: {
                     if model.speechPreferences.autoSpeak { Text("手动点播优先。翻译期间点过喇叭或遇到音频中断，本段只显示译文，不会补播。") }
                 }

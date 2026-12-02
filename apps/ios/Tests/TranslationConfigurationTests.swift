@@ -474,4 +474,49 @@ final class TranslationConfigurationTests: XCTestCase {
         XCTAssertNil(migrated.providerSpeechMode)
         XCTAssertNil(migrated.approvedEndpoint)
     }
+
+    func testSpeechURLFollowsNormalizedBaseURL() {
+        XCTAssertEqual(
+            TranslationConfiguration(baseURL: "https://api.example.com/v1/").speechURL?.absoluteString,
+            "https://api.example.com/v1/audio/speech"
+        )
+        XCTAssertEqual(
+            TranslationConfiguration(baseURL: "https://relay.example.com").speechURL?.absoluteString,
+            "https://relay.example.com/v1/audio/speech"
+        )
+        XCTAssertEqual(
+            TranslationConfiguration(baseURL: "https://relay.example.com/v1/chat/completions/").speechURL?.absoluteString,
+            "https://relay.example.com/v1/audio/speech"
+        )
+        XCTAssertNil(TranslationConfiguration(baseURL: "http://example.com/v1").speechURL)
+    }
+
+    func testSpeechEnginePitchAndProviderVoiceRoundTripWithoutBreakingLegacyDefaults() throws {
+        var preferences = SpeechPreferences()
+        XCTAssertEqual(preferences.engine, .system)
+        XCTAssertEqual(preferences.pitch, .natural)
+        XCTAssertEqual(preferences.providerVoice, ProviderSpeechVoice.defaultID)
+        XCTAssertEqual(preferences.providerSpeechModel, ProviderSpeechVoice.defaultModel)
+        XCTAssertEqual(ProviderSpeechVoice.presets.count, 11)
+        XCTAssertEqual(ProviderSpeechVoice.displayName(for: "NOVA"), "Nova")
+        XCTAssertEqual(ProviderSpeechVoice.displayName(for: "zh-CN-XiaoxiaoNeural"), "zh-CN-XiaoxiaoNeural")
+        XCTAssertLessThan(SpeechRate.slow.providerSpeed, SpeechRate.normal.providerSpeed)
+        XCTAssertLessThan(SpeechRate.normal.providerSpeed, SpeechRate.fast.providerSpeed)
+
+        preferences.engine = .provider
+        preferences.pitch = .bright
+        preferences.providerVoice = "  zh-CN-XiaoxiaoNeural  "
+        preferences.providerSpeechModel = "  gpt-4o-mini-tts  "
+        var restored = try JSONDecoder().decode(SpeechPreferences.self, from: JSONEncoder().encode(preferences))
+        XCTAssertEqual(restored.engine, .provider)
+        XCTAssertEqual(restored.pitch, .bright)
+        XCTAssertEqual(restored.providerVoice, "zh-CN-XiaoxiaoNeural")
+        XCTAssertEqual(restored.providerSpeechModel, "gpt-4o-mini-tts")
+
+        restored.engine = .system
+        restored.pitch = .natural
+        restored.providerVoice = " "
+        restored.providerSpeechModel = ""
+        XCTAssertEqual(restored, SpeechPreferences())
+    }
 }

@@ -105,6 +105,8 @@ public struct TranslationConfiguration: Codable, Equatable, Sendable {
 
     public var modelsURL: URL? { normalizedBaseURL?.appendingPathComponent("models") }
 
+    public var speechURL: URL? { normalizedBaseURL?.appendingPathComponent("audio/speech") }
+
     public mutating func selectSourceLanguage(_ language: String) {
         if targetLanguage == language {
             targetLanguage = sourceLanguage == "自动识别" ? (language == "中文" ? "英语" : "中文") : sourceLanguage
