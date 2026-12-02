@@ -3,7 +3,29 @@ import MuralCore
 
 final class TranslationRedirectPolicy: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
+        completionHandler(Self.allowedRedirect(from: task.originalRequest, response: response, to: request))
+    }
+
+    static func allowedRedirect(from original: URLRequest?, response: HTTPURLResponse, to redirected: URLRequest) -> URLRequest? {
+        guard let sourceURL = response.url ?? original?.url,
+              let targetURL = redirected.url,
+              sourceURL.scheme?.lowercased() == "https",
+              targetURL.scheme?.lowercased() == "https",
+              let sourceHost = sourceURL.host?.lowercased(),
+              let targetHost = targetURL.host?.lowercased(),
+              sourceHost == targetHost,
+              (sourceURL.port ?? 443) == (targetURL.port ?? 443),
+              sourceURL.absoluteString != targetURL.absoluteString else {
+            return nil
+        }
+        var safeRequest = redirected
+        safeRequest.cachePolicy = .reloadIgnoringLocalCacheData
+        safeRequest.httpShouldHandleCookies = false
+        if let auth = original?.value(forHTTPHeaderField: "Authorization"),
+           safeRequest.value(forHTTPHeaderField: "Authorization") == nil {
+            safeRequest.setValue(auth, forHTTPHeaderField: "Authorization")
+        }
+        return safeRequest
     }
 }
 
@@ -187,14 +209,14 @@ private actor TranslationHTTPTransport {
         defer { task.cancel() }
         try Task.checkCancellation()
         if http.statusCode == 404 || http.statusCode == 405 {
-            throw TranslationAPIError(message: "未找到模型列表接口，请核对 Base URL。")
+            throw TranslationAPIError(message: "未找到模型列表接口（HTTP \(http.statusCode)），请核对 Base URL（通常需含 /v1），或直接手动填写模型名称。")
         }
         guard (200..<300).contains(http.statusCode) else { throw Self.providerError(status: http.statusCode) }
         return try await withTaskCancellationHandler {
             var data = Data()
             for try await byte in bytes {
                 try Task.checkCancellation()
-                guard data.count < 2_097_152 else { throw TranslationAPIError(message: "模型列表过大。") }
+                guard data.count < 8_388_608 else { throw TranslationAPIError(message: "模型列表过大。") }
                 data.append(byte)
             }
             try Task.checkCancellation()
@@ -209,32 +231,43 @@ private actor TranslationHTTPTransport {
     }
 
     private static func parseModelNames(from data: Data) -> [String]? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) else { return nil }
-        let rawItems: [Any]
-        if let object = json as? [String: Any] {
-            if let list = object["data"] as? [Any] { rawItems = list }
-            else if let list = object["models"] as? [Any] { rawItems = list }
-            else { return nil }
-        } else if let list = json as? [Any] {
-            rawItems = list
-        } else {
-            return nil
-        }
+        var payload = data
+        let utf8BOM: [UInt8] = [0xEF, 0xBB, 0xBF]
+        if payload.starts(with: utf8BOM) { payload.removeFirst(utf8BOM.count) }
+        guard let json = try? JSONSerialization.jsonObject(with: payload),
+              let rawItems = extractModelItems(from: json) else { return nil }
         var names = Set<String>()
         for item in rawItems {
-            var raw: String?
+            let raw: String?
             if let text = item as? String {
                 raw = text
             } else if let entry = item as? [String: Any] {
-                raw = (entry["id"] as? String) ?? (entry["name"] as? String) ?? (entry["model"] as? String)
+                raw = (entry["id"] as? String)
+                    ?? (entry["name"] as? String)
+                    ?? (entry["model"] as? String)
+                    ?? (entry["model_name"] as? String)
             } else {
-                return nil
+                continue
             }
             guard var value = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { continue }
             if value.hasPrefix("models/"), value.count > 7 { value.removeFirst(7) }
             names.insert(value)
         }
         return names.sorted()
+    }
+
+    private static func extractModelItems(from json: Any) -> [Any]? {
+        if let list = json as? [Any] { return list }
+        guard let object = json as? [String: Any] else { return nil }
+        for key in ["data", "models", "result", "items", "list"] {
+            if let list = object[key] as? [Any] { return list }
+            if let nested = object[key] as? [String: Any] {
+                for nestedKey in ["data", "models", "items", "list"] {
+                    if let list = nested[nestedKey] as? [Any] { return list }
+                }
+            }
+        }
+        return nil
     }
 
     func readResponse(request: URLRequest, sentTemperature: Bool, stripsReasoningPreamble: Bool, onPartial: TranslationPartialHandler?) async throws -> String {

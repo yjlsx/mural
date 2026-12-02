@@ -130,15 +130,17 @@ final class TranslationAPIClientTests: XCTestCase {
     }
 
     func testCatalogParsesAlternativeCompatibleSchemasAndStripsModelsPrefix() async throws {
-        let cases: [(String, [String])] = [
-            (#"{"models":[{"name":"models/gemini-2.5-flash"},{"name":"models/gemini-2.5-pro"}]}"#, ["gemini-2.5-flash", "gemini-2.5-pro"]),
-            (#"[{"id":"deepseek-chat"},{"model":"qwen-plus"}]"#, ["deepseek-chat", "qwen-plus"]),
-            (#"{"data":["qwen2.5:7b","llama3.2:latest"]}"#, ["llama3.2:latest", "qwen2.5:7b"])
+        let bom = Data([0xEF, 0xBB, 0xBF])
+        let cases: [(Data, [String])] = [
+            (Data(#"{"models":[{"name":"models/gemini-2.5-flash"},{"name":"models/gemini-2.5-pro"}]}"#.utf8), ["gemini-2.5-flash", "gemini-2.5-pro"]),
+            (Data(#"[{"id":"deepseek-chat"},{"model":"qwen-plus"}]"#.utf8), ["deepseek-chat", "qwen-plus"]),
+            (Data(#"{"data":["qwen2.5:7b","llama3.2:latest"]}"#.utf8), ["llama3.2:latest", "qwen2.5:7b"]),
+            (bom + Data(#"{"success":true,"data":{"data":[{"id":"claude-3-5-sonnet"},null,{"model_name":"gpt-4o-mini"}]}}"#.utf8), ["claude-3-5-sonnet", "gpt-4o-mini"])
         ]
         for (payload, expected) in cases {
-            let (api, configuration, _) = makeClient(body: Data(payload.utf8), forModels: true)
+            let (api, configuration, _) = makeClient(body: payload, forModels: true)
             let names = try await api.fetchModels(configuration: configuration, apiKey: "catalog-fixture")
-            XCTAssertEqual(names, expected, payload)
+            XCTAssertEqual(names, expected)
         }
     }
 
@@ -381,6 +383,18 @@ final class TranslationAPIClientTests: XCTestCase {
 
         XCTAssertNil(followedRequest)
         task.cancel()
+
+        var original = URLRequest(url: originalURL)
+        original.setValue("Bearer secret-fixture", forHTTPHeaderField: "Authorization")
+        let sameOriginURL = URL(string: "https://example.invalid/v1/chat/completions/")!
+        let sameOriginResponse = HTTPURLResponse(url: originalURL, statusCode: 308, httpVersion: "HTTP/1.1", headerFields: ["Location": sameOriginURL.absoluteString])!
+        let allowed = TranslationRedirectPolicy.allowedRedirect(from: original, response: sameOriginResponse, to: URLRequest(url: sameOriginURL))
+        XCTAssertEqual(allowed?.url, sameOriginURL)
+        XCTAssertEqual(allowed?.value(forHTTPHeaderField: "Authorization"), "Bearer secret-fixture")
+
+        let downgradeURL = URL(string: "http://example.invalid/v1/chat/completions/")!
+        let downgradeResponse = HTTPURLResponse(url: originalURL, statusCode: 301, httpVersion: "HTTP/1.1", headerFields: ["Location": downgradeURL.absoluteString])!
+        XCTAssertNil(TranslationRedirectPolicy.allowedRedirect(from: original, response: downgradeResponse, to: URLRequest(url: downgradeURL)))
     }
 
     func testRedirectResponseShowsSafeEndpointAdviceWithoutRetrying() async {

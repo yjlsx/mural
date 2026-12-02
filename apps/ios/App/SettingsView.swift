@@ -382,6 +382,11 @@ struct SettingsView: View {
                     .keyboardType(.URL).accessibilityIdentifier("base-url")
                 if let issue = draft.addressIssue {
                     Text(issue.guidance).font(.footnote).foregroundStyle(MuralColor.secondary).accessibilityIdentifier("provider-address-guidance")
+                } else if let normalized = TranslationConfiguration(baseURL: draft.address).normalizedBaseURL?.absoluteString,
+                          normalized != draft.address.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/")) {
+                    Text("将按 \(normalized) 请求接口")
+                        .font(.caption)
+                        .foregroundStyle(MuralColor.secondary)
                 }
                 SecureField(reauthorizingSavedKey ? "已保存 Key，留空可重新授权" : (canReuseSavedKey ? "已保存 Key，留空可继续使用" : "API Key"), text: Binding(
                     get: { draft.enteredKey },

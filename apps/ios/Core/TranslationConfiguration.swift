@@ -79,12 +79,20 @@ public struct TranslationConfiguration: Codable, Equatable, Sendable {
               scheme == "https" || scheme == "http", let host = url.host, !host.isEmpty else { return .failure(.invalidURL) }
         guard url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return .failure(.credentialsOrParameters) }
         guard scheme == "https" || Self.isLocalNetworkHost(host) else { return .failure(.insecureHTTP) }
+        let hadEmptyPath = url.path.isEmpty || url.path == "/"
         var value = raw
         while value.last == "/" { value.removeLast() }
-        if value.hasSuffix("/chat/completions"), URL(string: value)?.path.hasSuffix("/chat/completions") == true {
-            value.removeLast("/chat/completions".count)
+        for suffix in ["/chat/completions", "/models", "/responses"] {
+            if value.hasSuffix(suffix), URL(string: value)?.path.hasSuffix(suffix) == true {
+                value.removeLast(suffix.count)
+                while value.last == "/" { value.removeLast() }
+                break
+            }
         }
-        guard let base = URL(string: value) else { return .failure(.invalidURL) }
+        guard var base = URL(string: value) else { return .failure(.invalidURL) }
+        if hadEmptyPath {
+            base = base.appendingPathComponent("v1")
+        }
         return .success(base)
     }
 

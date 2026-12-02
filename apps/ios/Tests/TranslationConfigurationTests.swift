@@ -217,6 +217,33 @@ final class TranslationConfigurationTests: XCTestCase {
         XCTAssertEqual(config.endpointURL?.absoluteString, "https://chat/completions/chat/completions")
     }
 
+    func testBareRelayURLsAppendV1AndStripPastedEndpointSuffixes() {
+        let bare = TranslationConfiguration(baseURL: "https://relay.example.com")
+        XCTAssertEqual(bare.normalizedBaseURL?.absoluteString, "https://relay.example.com/v1")
+        XCTAssertEqual(bare.modelsURL?.absoluteString, "https://relay.example.com/v1/models")
+        XCTAssertEqual(bare.endpointURL?.absoluteString, "https://relay.example.com/v1/chat/completions")
+
+        let trailingSlash = TranslationConfiguration(baseURL: "https://relay.example.com/")
+        XCTAssertEqual(trailingSlash.modelsURL?.absoluteString, "https://relay.example.com/v1/models")
+
+        let localBare = TranslationConfiguration(baseURL: "http://192.168.1.100:3000")
+        XCTAssertEqual(localBare.modelsURL?.absoluteString, "http://192.168.1.100:3000/v1/models")
+
+        let pastedModels = TranslationConfiguration(baseURL: "https://relay.example.com/v1/models/")
+        XCTAssertEqual(pastedModels.modelsURL?.absoluteString, "https://relay.example.com/v1/models")
+        XCTAssertEqual(pastedModels.endpointURL?.absoluteString, "https://relay.example.com/v1/chat/completions")
+
+        let pastedResponses = TranslationConfiguration(baseURL: "https://relay.example.com/v1/responses")
+        XCTAssertEqual(pastedResponses.modelsURL?.absoluteString, "https://relay.example.com/v1/models")
+
+        let explicitRootEndpoint = TranslationConfiguration(baseURL: "https://proxy.example.com/chat/completions")
+        XCTAssertEqual(explicitRootEndpoint.endpointURL?.absoluteString, "https://proxy.example.com/chat/completions")
+        XCTAssertEqual(explicitRootEndpoint.modelsURL?.absoluteString, "https://proxy.example.com/models")
+
+        let modelsHost = TranslationConfiguration(baseURL: "https://models/")
+        XCTAssertEqual(modelsHost.modelsURL?.absoluteString, "https://models/v1/models")
+    }
+
     func testSwappingExplicitLanguagesPreservesProviderConfiguration() {
         let configuration = TranslationConfiguration(
             baseURL: "https://api.example.com/v1",
