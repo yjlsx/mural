@@ -33,22 +33,17 @@ enum SourceLicense {
 struct LicenseView: View {
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 Text("Mural 在开源项目的基础上修改而来，原项目以 MIT 许可发布。以下是许可原文。")
-                    .font(.subheadline)
                     .foregroundStyle(MuralColor.secondary)
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(Array(SourceLicense.paragraphs.enumerated()), id: \.offset) { paragraph in
-                        Text(verbatim: paragraph.element)
-                            .environment(\.locale, Locale(identifier: "en"))
-                    }
-                    .accessibilityIdentifier("license-text")
+                ForEach(Array(SourceLicense.paragraphs.enumerated()), id: \.offset) { paragraph in
+                    Text(verbatim: paragraph.element)
+                        .environment(\.locale, Locale(identifier: "en"))
                 }
-                .font(.footnote)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .muralCard(MuralColor.paper, cornerRadius: 18)
+                .accessibilityIdentifier("license-text")
             }
+            .font(.footnote)
+            .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
         }

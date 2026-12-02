@@ -32,7 +32,6 @@ struct RootView<TranslationJob: View>: View {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button { model.updateSpeechPreferences { $0.autoSpeak.toggle() } } label: {
                                 Image(systemName: model.speechPreferences.autoSpeak ? "speaker.wave.2.fill" : "speaker.slash")
-                                    .foregroundStyle(model.speechPreferences.autoSpeak ? MuralColor.orange : MuralColor.secondary)
                                     .muralSymbolSwap(model.speechPreferences.autoSpeak)
                             }
                             .accessibilityLabel("自动朗读译文")
@@ -40,15 +39,10 @@ struct RootView<TranslationJob: View>: View {
                             .accessibilityIdentifier("quick-auto-speak")
                         }
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button { showingSettings = true } label: {
-                                Image(systemName: "slider.horizontal.3")
-                                    .foregroundStyle(MuralColor.ink)
-                            }
-                            .accessibilityLabel("设置")
+                            Button { showingSettings = true } label: { Image(systemName: "slider.horizontal.3") }
+                                .accessibilityLabel("设置")
                         }
                     }
-                    .toolbarBackground(MuralColor.paper, for: .tabBar)
-                    .toolbarBackground(.visible, for: .tabBar)
             }
             .tabItem { Label("翻译", systemImage: "waveform") }
             .tag(Tab.translate)
@@ -66,14 +60,8 @@ struct RootView<TranslationJob: View>: View {
                     tab = .translate
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if let turn = model.speakingTurn {
-                        CurrentPlaybackControl(turn: turn, slowly: model.isSlowReplay, stop: model.stopPlayback(of:))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                    }
+                    if let turn = model.speakingTurn { CurrentPlaybackControl(turn: turn, slowly: model.isSlowReplay, stop: model.stopPlayback(of:)) }
                 }
-                .toolbarBackground(MuralColor.paper, for: .tabBar)
-                .toolbarBackground(.visible, for: .tabBar)
             }
                 .fullScreenCover(item: $presentedHistoryTurn, onDismiss: model.stopSpeaking) { record in
                     TurnPresentationView(turn: record, model: model)
@@ -150,24 +138,18 @@ struct TranslationView: View {
 
     var body: some View {
         let needsSetup = model.needsProviderSetup
-        VStack(spacing: 0) {
+        VStack(spacing: 8) {
             if !compactLanguageControls {
-                VStack(spacing: 6) {
-                    languageBar
-                    if !showingTextInput && model.speechPhase == .idle && verticalSizeClass != .compact {
-                        quickLanguageStrip
-                    }
+                languageBar
+                if !showingTextInput && model.speechPhase == .idle && verticalSizeClass != .compact {
+                    quickLanguageStrip
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 6)
-                .padding(.bottom, 4)
             }
-
             conversation
-                .padding(.horizontal, 16)
-
             bottomDock(needsSetup: needsSetup)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
         .onChange(of: showingTextInput) { _, visible in
             if visible {
                 editingText = true
@@ -219,62 +201,6 @@ struct TranslationView: View {
                     } label: { Label("翻译方向", systemImage: "globe") }
                     .accessibilityLabel("翻译方向").accessibilityValue(languageDirection)
                     .accessibilityIdentifier("language-direction")
-                }
-            } else {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Section("语音与朗读") {
-                            Button {
-                                model.updateSpeechPreferences { $0.autoFinishOnPause.toggle() }
-                            } label: {
-                                Label("停顿自动结束本段", systemImage: model.speechPreferences.autoFinishOnPause ? "checkmark.circle.fill" : "circle")
-                            }
-                            Button {
-                                model.updateSpeechPreferences { $0.autoSpeak.toggle() }
-                            } label: {
-                                Label("自动朗读完整译文", systemImage: model.speechPreferences.autoSpeak ? "checkmark.circle.fill" : "circle")
-                            }
-                            Menu("语速：\(model.speechPreferences.rate.title)") {
-                                ForEach(SpeechRate.allCases, id: \.self) { rate in
-                                    Button {
-                                        model.updateSpeechPreferences { $0.rate = rate }
-                                    } label: {
-                                        if model.speechPreferences.rate == rate {
-                                            Label(rate.title, systemImage: "checkmark")
-                                        } else {
-                                            Text(rate.title)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if !model.usesSystemTranslation, !model.needsProviderSetup, let endpoint = model.configuration.endpointURL {
-                            Section("自选接口字幕") {
-                                ForEach(ProviderSpeechMode.allCases, id: \.self) { mode in
-                                    Button {
-                                        _ = model.selectProviderSpeechMode(mode, for: endpoint)
-                                    } label: {
-                                        if model.providerSpeechMode == mode {
-                                            Label(mode.rawValue, systemImage: "checkmark")
-                                        } else {
-                                            Text(mode.rawValue)
-                                        }
-                                    }
-                                }
-                                .disabled(model.speechPhase != .idle || model.isTranslating)
-                            }
-                        }
-                        Divider()
-                        Button { showingSettings = true } label: {
-                            Label("打开全部设置…", systemImage: "slider.horizontal.3")
-                        }
-                    } label: {
-                        Label("快捷语音选项", systemImage: "switch.2")
-                            .labelStyle(.iconOnly)
-                            .foregroundStyle(model.speechPreferences.autoFinishOnPause ? MuralColor.orange : MuralColor.ink)
-                    }
-                    .accessibilityLabel("快捷语音选项")
-                    .accessibilityIdentifier("quick-voice-options")
                 }
             }
             ToolbarItemGroup(placement: .keyboard) {
@@ -468,32 +394,27 @@ struct TranslationView: View {
     }
 
     private var languageBar: some View {
-        let swapDisabled = model.configuration.sourceLanguage == "自动识别"
-        return HStack(spacing: 4) {
+        HStack(spacing: 8) {
             languageButton(.source)
             Button { model.swapLanguages() } label: {
                 Image(systemName: "arrow.left.arrow.right")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(swapDisabled ? MuralColor.secondary.opacity(0.45) : MuralColor.orange)
+                    .foregroundStyle(MuralColor.ink)
                     .muralIconTarget()
-                    .background(MuralColor.butter, in: Circle())
+                    .background(MuralColor.paper, in: Circle())
+                    .overlay(Circle().strokeBorder(MuralColor.secondary.opacity(0.18)))
             }
             .accessibilityLabel("交换语言")
             .accessibilityIdentifier("swap-languages")
             .buttonStyle(.plain)
-            .disabled(swapDisabled)
+            .disabled(model.configuration.sourceLanguage == "自动识别")
             languageButton(.target)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .background(MuralColor.paper, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(MuralColor.hairline, lineWidth: 1))
-        .shadow(color: MuralColor.cardShadow, radius: 10, x: 0, y: 3)
     }
 
     private var quickLanguageStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 if model.configuration.sourceLanguage == "自动识别" {
                     Menu {
                         Section("麦克风收音语言") {
@@ -519,24 +440,19 @@ struct TranslationView: View {
                             }
                         }
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 4) {
                             Image(systemName: "mic.badge.plus")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(MuralColor.orange)
                                 .accessibilityHidden(true)
                             Text("收音：\(MicrophoneLanguageList.title(for: model.speechPreferences.automaticMicrophoneLanguage))")
                                 .lineLimit(1)
-                            Image(systemName: "chevron.down")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(MuralColor.secondary)
-                                .accessibilityHidden(true)
                         }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(MuralColor.ink)
-                        .padding(.horizontal, 11)
-                        .frame(minHeight: 30)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 32)
                         .background(MuralColor.butter, in: Capsule())
-                        .overlay(Capsule().strokeBorder(MuralColor.orange.opacity(0.35), lineWidth: 1))
+                        .overlay(Capsule().strokeBorder(MuralColor.orange.opacity(0.45)))
                     }
                     .accessibilityLabel("快捷设置收音语言")
                     .accessibilityValue(MicrophoneLanguageList.title(for: model.speechPreferences.automaticMicrophoneLanguage))
@@ -549,12 +465,11 @@ struct TranslationView: View {
                     } label: {
                         Text(pair.label)
                             .font(.caption.weight(active ? .semibold : .medium))
-                            .foregroundStyle(active ? MuralColor.actionText : MuralColor.secondary)
-                            .padding(.horizontal, 11)
-                            .frame(minHeight: 30)
+                            .foregroundStyle(active ? MuralColor.actionText : MuralColor.ink)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 32)
                             .background(active ? MuralColor.orange : MuralColor.paper, in: Capsule())
-                            .overlay(Capsule().strokeBorder(active ? Color.clear : MuralColor.hairline, lineWidth: 1))
-                            .shadow(color: active ? MuralColor.orange.opacity(0.20) : Color.clear, radius: 4, x: 0, y: 2)
+                            .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(active ? 0 : 0.2)))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(pair.label)
@@ -562,7 +477,7 @@ struct TranslationView: View {
                     .accessibilityIdentifier("quick-pair-\(pair.source)-\(pair.target)")
                 }
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, 1)
         }
     }
 
@@ -570,25 +485,21 @@ struct TranslationView: View {
         let current = selectedLanguage(side)
         let quickChoices = (side == .source ? ["自动识别"] : []) + ["中文", "英语", "日语", "韩语", "法语", "德语", "西班牙语"]
         return Button { chooseLanguage(side) } label: {
-            HStack(spacing: 4) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(side.title)
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(MuralColor.secondary)
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(side.title).font(.caption).foregroundStyle(MuralColor.secondary)
                     Text(current)
                         .font(.headline.weight(.semibold))
                         .foregroundStyle(MuralColor.ink)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
-                Spacer(minLength: 2)
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(MuralColor.secondary)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.down").font(.caption)
             }
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: 46)
-            .contentShape(Rectangle())
+            .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 58)
+            .background(MuralColor.paper, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(MuralColor.secondary.opacity(0.16)))
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -613,7 +524,7 @@ struct TranslationView: View {
     private func bottomDock(needsSetup: Bool) -> some View {
         VStack(spacing: 6) {
             if model.speechPhase == .idle && showingTextInput && !model.isTranslating { sourcePanel }
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 if model.speechPhase == .idle && !model.isTranslating {
                     Button {
                         if showingTextInput {
@@ -625,15 +536,9 @@ struct TranslationView: View {
                         }
                     } label: {
                         Image(systemName: showingTextInput ? "keyboard.chevron.compact.down" : "keyboard")
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(showingTextInput ? MuralColor.orange : MuralColor.ink)
                             .muralSymbolSwap(showingTextInput)
                             .muralIconTarget()
-                            .frame(width: 48, height: 48)
-                            .background(MuralColor.butter, in: Circle())
-                            .overlay(Circle().strokeBorder(MuralColor.orange.opacity(showingTextInput ? 0.35 : 0.14), lineWidth: 1))
                     }
-                    .buttonStyle(.plain)
                     .accessibilityLabel(showingTextInput ? "收起文字输入" : "输入或修改文字")
                     .accessibilityIdentifier("toggle-text-input")
                 }
@@ -647,11 +552,7 @@ struct TranslationView: View {
                     translateButton
                 } else if model.speechPhase == .finishing {
                     Label(replyControls.finishing, systemImage: "mic.slash")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(MuralColor.secondary)
                         .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(MuralColor.cream, in: Capsule())
-                        .overlay(Capsule().strokeBorder(MuralColor.hairline, lineWidth: 1))
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("speech-finishing")
                 } else {
@@ -664,7 +565,7 @@ struct TranslationView: View {
                         } label: {
                             Label("对方说 · \(reverse.source.title)", systemImage: "person.wave.2")
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.78)
+                                .minimumScaleFactor(0.8)
                         }
                         .buttonStyle(MuralActionButtonStyle(emphasis: .quiet))
                         .accessibilityLabel("对方说 · \(reverse.source.title)")
@@ -674,54 +575,27 @@ struct TranslationView: View {
                 }
             }
             if !model.usesSystemTranslation, !needsSetup, let destination = model.configuration.endpointURL, let host = destination.host {
-                let mode = model.providerSpeechMode?.rawValue ?? "字幕模式"
+                let mode = model.providerSpeechMode?.rawValue ?? "选择字幕模式"
                 Button { showRecordingChoice(for: destination, action: .setMode) } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: model.providerSpeechMode == .live ? "waveform" : "text.bubble")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(MuralColor.orange)
-                            .accessibilityHidden(true)
-                        Text("\(mode) · 发往 \(host)")
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                            .truncationMode(.middle)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(MuralColor.secondary)
-                            .accessibilityHidden(true)
-                    }
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(MuralColor.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background(MuralColor.cream, in: Capsule())
-                    .overlay(Capsule().strokeBorder(MuralColor.hairline, lineWidth: 1))
-                    .frame(minHeight: 34)
-                    .contentShape(Rectangle())
+                    Label("\(mode) · 发往 \(host)", systemImage: "chevron.up.chevron.down")
+                        .font(.caption).lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1).truncationMode(.middle)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.plain)
                 .accessibilityLabel("查看接收地址和字幕模式").accessibilityValue("\(mode)，\(host)")
                 .accessibilityHint("仅更改之后的录音，不会打开麦克风")
                 .disabled(model.speechPhase != .idle || model.isTranslating)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, dynamicTypeSize.isAccessibilitySize ? 6 : 8)
-        .padding(.bottom, dynamicTypeSize.isAccessibilitySize ? 4 : 6)
-        .background(MuralColor.paper)
-        .overlay(alignment: .top) { Rectangle().fill(MuralColor.hairline).frame(height: 1) }
-        .shadow(color: MuralColor.dockShadow, radius: 12, x: 0, y: -3)
     }
 
     private var sourcePanel: some View {
         let clipboard = (model.typedReplyLanguage ?? .zh).draftClipboardActions
         let control = model.textTurnControl
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 2) {
             TextField(model.typedReplyLanguage?.keyboardReplyActions.type ?? "输入或修改原文", text: $model.sourceText, axis: .vertical)
                 .focused($editingText)
-                .font(.body)
-                .lineLimit(1...(dynamicTypeSize.isAccessibilitySize ? 2 : 4))
+                .lineLimit(1...(dynamicTypeSize.isAccessibilitySize ? 2 : 3))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 4)
                 .accessibilityIdentifier("source-text")
             HStack(spacing: 6) {
                 if model.sourceText.isEmpty {
@@ -734,14 +608,10 @@ struct TranslationView: View {
                     .accessibilityIdentifier("paste-text-button")
                     .accessibilityLabel(Text(verbatim: clipboard.paste))
                 } else {
-                    Button { model.copy(model.sourceText) } label: {
-                        Image(systemName: "doc.on.doc")
-                            .foregroundStyle(MuralColor.secondary)
-                            .muralIconTarget()
-                    }
-                    .accessibilityLabel(Text(verbatim: clipboard.copy))
-                    .accessibilityHint(Text(verbatim: clipboard.hint))
-                    .accessibilityIdentifier("copy-current-input")
+                    Button { model.copy(model.sourceText) } label: { Image(systemName: "doc.on.doc").muralIconTarget() }
+                        .accessibilityLabel(Text(verbatim: clipboard.copy))
+                        .accessibilityHint(Text(verbatim: clipboard.hint))
+                        .accessibilityIdentifier("copy-current-input")
                     clearInputButton
                 }
                 if !model.sourceText.isEmpty && model.input.content.isEmpty {
@@ -757,74 +627,43 @@ struct TranslationView: View {
                 if model.suggestedSplitPoint != nil { splitDraftButton }
                 else if model.input.exceedsLimit {
                     Text("请缩短原文")
-                        .font(.caption.weight(.medium))
+                        .font(.caption)
                         .foregroundStyle(MuralColor.alert)
                 }
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 6)
-        .background(MuralColor.cream, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(editingText ? MuralColor.orange.opacity(0.45) : MuralColor.hairline, lineWidth: editingText ? 1.5 : 1)
-        )
+        .padding(.horizontal, 12).padding(.vertical, 4)
+        .background(MuralColor.paper, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(MuralColor.secondary.opacity(0.12)))
     }
 
     private var clearInputButton: some View {
         let words = (model.typedReplyLanguage ?? .zh).clearDraftActions
         let control = model.textTurnControl
         return Button { pendingInputClear = control } label: {
-            Image(systemName: "xmark.circle.fill")
-                .foregroundStyle(MuralColor.secondary)
-                .muralIconTarget()
+            Image(systemName: "xmark.circle.fill").muralIconTarget()
         }
         .accessibilityLabel(Text(verbatim: words.clear))
         .accessibilityIdentifier("clear-current-input")
         .onDisappear { pendingInputClear = nil }
     }
 
-    private var deliveryBadgeSymbol: String {
-        if model.usesSystemTranslation { return "lock.shield" }
-        if model.keychainUnavailable { return "lock.slash" }
-        return model.needsProviderSetup ? "slider.horizontal.3" : "network"
-    }
-
     private var conversation: some View {
         VStack(spacing: 0) {
-            if hasTimelineActivity && (!showingTextInput || model.isTranslating || model.speechPhase != .idle) { conversationHeader }
+            if !showingTextInput || model.isTranslating || model.speechPhase != .idle { conversationHeader }
             let browsingDrafts = showingParkedDrafts && !model.parkedDrafts.isEmpty && model.speechPhase == .idle && !model.isTranslating
             CaptionTimeline(followsNewest: $followsNewest, hasActivity: hasTimelineActivity && !browsingDrafts) { width in
                 let laneInset: CGFloat = width >= 320 && dynamicTypeSize < .xxLarge ? 20 : 0
                 if compactLanguageControls {
-                    Text(languageDirection)
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(MuralColor.butter, in: Capsule())
+                    Text(languageDirection).font(.subheadline.weight(.semibold))
                 }
                 let canOpenProviderSettings = model.speechPhase == .idle && !model.isTranslating
                 Button { showingSettings = true } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: deliveryBadgeSymbol)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(model.usesSystemTranslation || !model.needsProviderSetup ? MuralColor.orange : MuralColor.secondary)
-                            .accessibilityHidden(true)
-                        Text(model.deliveryDescription)
-                            .font(.caption)
-                            .foregroundStyle(MuralColor.secondary)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 4)
-                        if canOpenProviderSettings {
-                            Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(MuralColor.secondary)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(MuralColor.ink.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    Text(model.deliveryDescription)
+                        .font(.caption)
+                        .foregroundStyle(MuralColor.secondary)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
                 .disabled(!canOpenProviderSettings)
@@ -832,37 +671,26 @@ struct TranslationView: View {
 
                 if !showingTextInput && model.turns.isEmpty && model.parkedDrafts.isEmpty && !model.hasUnfinishedSource && model.turnRecovery == nil && model.speechInputFallback == nil && model.speechPhase == .idle && !model.isTranslating {
                     let hint = firstTurnHint
-                    VStack(spacing: 14) {
-                        ZStack {
-                            Circle()
-                                .fill(MuralColor.butter)
-                                .frame(width: 64, height: 64)
-                            Circle()
-                                .strokeBorder(MuralColor.orange.opacity(0.22), lineWidth: 1.5)
-                                .frame(width: 64, height: 64)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .center, spacing: 12) {
                             Image(systemName: hint.symbol)
-                                .font(.title2.weight(.semibold))
-                                .foregroundStyle(MuralColor.orange)
-                        }
-                        .accessibilityHidden(true)
-                        VStack(spacing: 6) {
-                            Text(hint.title)
                                 .font(.title3.weight(.semibold))
-                                .foregroundStyle(MuralColor.ink)
-                                .multilineTextAlignment(.center)
+                                .foregroundStyle(MuralColor.orange)
+                                .frame(width: 48, height: 48)
+                                .background(MuralColor.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 15))
+                                .accessibilityHidden(true)
+                            Text(hint.title)
+                                .font(.headline)
                                 .accessibilityAddTraits(.isHeader)
-                            Text(hint.text)
-                                .font(.subheadline)
-                                .foregroundStyle(MuralColor.secondary)
-                                .multilineTextAlignment(.center)
-                                .lineSpacing(3)
-                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        .padding(.bottom, 4)
+                        Text(hint.text)
+                            .font(.subheadline)
+                            .foregroundStyle(MuralColor.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 8)
-                    .muralCard(MuralColor.paper, cornerRadius: 22)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .muralCard(MuralColor.paper)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("first-turn-guidance")
                     if !quickFavorites.isEmpty {
@@ -870,7 +698,7 @@ struct TranslationView: View {
                     }
                 }
                 if !model.turns.isEmpty {
-                    LazyVStack(alignment: .leading, spacing: 12) {
+                    LazyVStack(alignment: .leading, spacing: 10) {
                         ForEach(model.turns) { turn in turnCard(turn, laneInset: laneInset) }
                     }
                 }
@@ -879,16 +707,11 @@ struct TranslationView: View {
                 else if model.hasUnfinishedSource && !showingTextInput { unfinishedCard(model.turnRecovery) }
                 if let fallback = model.speechInputFallback { speechFallbackCard(fallback) }
                 if let error = model.errorMessage {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(MuralColor.alert)
-                            .accessibilityHidden(true)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(MuralColor.alert).accessibilityHidden(true)
                         Text(error)
-                            .foregroundStyle(MuralColor.ink)
                     }
                     .font(.subheadline)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .muralCard(MuralColor.paper, border: MuralColor.alert.opacity(0.35), cornerRadius: 14, elevated: false)
                 }
                 if model.speechPhase == .idle && !model.isTranslating {
                     if model.turnRecovery == .chooseSourceLanguage || model.turnRecovery == .changeLanguagePair { languageRecoveryButton(.source) }
@@ -900,34 +723,22 @@ struct TranslationView: View {
                         .accessibilityHint("保留本段原文，不会重新发送")
                 }
                 if let notice = model.noticeMessage {
-                    HStack(alignment: .center, spacing: 6) {
-                        Image(systemName: "info.circle")
-                            .foregroundStyle(MuralColor.orange)
-                            .accessibilityHidden(true)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "info.circle").accessibilityHidden(true)
                         Text(notice)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Button { model.dismissNotice() } label: {
                             Image(systemName: "xmark")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(MuralColor.secondary)
+                                .font(.caption)
                                 .muralIconTarget()
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("关闭提示")
                     }
-                    .font(.footnote)
-                    .foregroundStyle(MuralColor.secondary)
-                    .padding(.leading, 12)
-                    .padding(.trailing, 2)
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(MuralColor.butter.opacity(0.75), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .font(.footnote).foregroundStyle(MuralColor.secondary)
                 }
             }
-            if let turn = model.speakingTurn {
-                CurrentPlaybackControl(turn: turn, slowly: model.isSlowReplay, stop: model.stopPlayback(of:))
-                    .padding(.bottom, 6)
-            }
+            if let turn = model.speakingTurn { CurrentPlaybackControl(turn: turn, slowly: model.isSlowReplay, stop: model.stopPlayback(of:)) }
         }
     }
 
@@ -936,10 +747,10 @@ struct TranslationView: View {
     }
 
     private var favoritePhraseShelf: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "star.fill")
-                    .font(.caption.weight(.semibold))
+                    .font(.caption)
                     .foregroundStyle(MuralColor.orange)
                     .accessibilityHidden(true)
                 Text("常用收藏短语")
@@ -955,23 +766,18 @@ struct TranslationView: View {
                 HStack(spacing: 10) {
                     ForEach(quickFavorites) { record in
                         let playing = model.speakingTurnID == record.id
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 6) {
                                 Text("\(record.effectiveSourceLanguage) → \(record.targetLanguage)")
-                                    .font(.caption2.weight(.medium))
+                                    .font(.caption)
                                     .foregroundStyle(MuralColor.secondary)
                                     .lineLimit(1)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(MuralColor.butter, in: Capsule())
                                 Spacer(minLength: 4)
                                 Button { model.toggleSpeech(record) } label: {
                                     Image(systemName: playing ? "stop.fill" : "speaker.wave.2.fill")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(playing ? MuralColor.actionText : MuralColor.orange)
+                                        .foregroundStyle(playing ? MuralColor.orange : MuralColor.ink)
                                         .muralSymbolSwap(playing)
                                         .muralIconTarget()
-                                        .background(playing ? MuralColor.orange : MuralColor.orange.opacity(0.12), in: Circle())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(playing ? "停止朗读常用短语" : "朗读常用短语")
@@ -1001,10 +807,9 @@ struct TranslationView: View {
                             .accessibilityHint("全屏展示这条收藏译文，并可直接让对方回复")
                         }
                         .frame(width: 224, alignment: .leading)
-                        .muralCard(MuralColor.paper, cornerRadius: 18, verticalPadding: 11)
+                        .muralCard(MuralColor.paper)
                     }
                 }
-                .padding(.vertical, 2)
             }
             if let issue = model.playbackIssue, quickFavorites.contains(where: { $0.id == issue.turnID }) {
                 TurnPlaybackNotice(issue: issue)
@@ -1014,13 +819,8 @@ struct TranslationView: View {
     }
 
     private var conversationHeader: some View {
-        HStack(spacing: 8) {
-            Text(model.turns.isEmpty ? "本次会话" : "本次会话 · \(model.turns.count) 段")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(MuralColor.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .accessibilityAddTraits(.isHeader)
+        HStack {
+            Text("本次会话").font(.headline).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             if hasTimelineActivity {
                 Button { followsNewest.toggle() } label: {
@@ -1028,36 +828,23 @@ struct TranslationView: View {
                     Group {
                         if dynamicTypeSize >= .xxLarge { label.labelStyle(.iconOnly) } else { label }
                     }
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(followsNewest ? MuralColor.secondary : MuralColor.orange)
-                    .padding(.horizontal, dynamicTypeSize >= .xxLarge ? 0 : 10)
                     .muralIconTarget()
-                    .background(followsNewest ? Color.clear : MuralColor.butter, in: Capsule())
                 }
-                .buttonStyle(.plain)
                 .accessibilityLabel(followsNewest ? "暂停跟随最新字幕" : "回到最新并继续跟随字幕")
                 .accessibilityIdentifier("follow-captions")
             }
             if !model.turns.isEmpty && model.speechPhase == .idle && !model.isTranslating {
                 Button { model.copyConversation() } label: {
-                    Image(systemName: "doc.on.doc")
-                        .font(.subheadline)
-                        .foregroundStyle(MuralColor.secondary)
-                        .muralIconTarget()
+                    Image(systemName: "doc.on.doc").muralIconTarget()
                 }
-                .buttonStyle(.plain)
                 .accessibilityLabel("复制本次会话")
                 .accessibilityHint("仅复制到本机剪贴板，10 分钟内可粘贴")
                 .accessibilityIdentifier("copy-conversation")
             }
             if !model.turns.isEmpty || !model.parkedDrafts.isEmpty || model.hasUnfinishedSource {
                 Button { confirmingClear = true } label: {
-                    Image(systemName: "trash")
-                        .font(.subheadline)
-                        .foregroundStyle(MuralColor.secondary)
-                        .muralIconTarget()
+                    Image(systemName: "trash").muralIconTarget()
                 }
-                .buttonStyle(.plain)
                 .accessibilityLabel("清空会话")
                 .confirmationDialog("清空屏幕上的会话？已保存的历史不受影响。", isPresented: $confirmingClear, titleVisibility: .visible) {
                     Button("清空会话", role: .destructive) { model.clearConversation(); showingParkedDrafts = false; followsNewest = true }
@@ -1070,37 +857,25 @@ struct TranslationView: View {
     }
 
     private func speechFallbackCard(_ fallback: SpeechInputFallback) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "mic.slash.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(MuralColor.orange)
-                    .frame(width: 30, height: 30)
-                    .background(MuralColor.butter, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .accessibilityHidden(true)
-                Text(verbatim: fallback.message)
-                    .font(.subheadline)
-                    .foregroundStyle(MuralColor.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: fallback.message)
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { speechFallbackActions(fallback) }.fixedSize(horizontal: true, vertical: false)
-                VStack(alignment: .leading, spacing: 8) { speechFallbackActions(fallback) }
+                HStack { speechFallbackActions(fallback) }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading) { speechFallbackActions(fallback) }
             }
         }
+        .buttonStyle(.bordered)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .muralCard(MuralColor.paper, border: MuralColor.orange.opacity(0.22), cornerRadius: 18)
+        .muralCard(MuralColor.paper)
     }
 
     @ViewBuilder private func speechFallbackActions(_ fallback: SpeechInputFallback) -> some View {
         if let direction = fallback.reply {
             if fallback.canRetryVoice {
                 Button("再用\(direction.source.title)说一次") { requestRecording(reply: direction) }
-                    .muralProminentButton()
                     .accessibilityHint("重试这一段回复，译成\(direction.target.title)")
             }
             Button("用\(direction.source.title)打字回复") { openTypedReply(direction) }
-                .buttonStyle(.bordered)
                 .accessibilityHint("译成\(direction.target.title)，不会立即发送")
         } else {
             Button("改用键盘输入") {
@@ -1108,70 +883,38 @@ struct TranslationView: View {
                 showingTextInput = true
                 editingText = true
             }
-            .muralProminentButton()
         }
         if case .permission(.blocked(let issue)) = fallback.reason, issue.offersSettings, let settings = URL(string: UIApplication.openSettingsURLString) {
             Link("打开系统设置", destination: settings)
-                .buttonStyle(.bordered)
         }
     }
 
     private var parkedDraftList: some View {
         DisclosureGroup(isExpanded: $showingParkedDrafts) {
-            VStack(spacing: 8) {
-                ForEach(model.parkedDrafts.reversed()) { draft in
-                    HStack(spacing: 8) {
-                        Button {
-                            guard model.restoreDraft(id: draft.id) else { return }
-                            showingParkedDrafts = false
-                            showingTextInput = true
-                            editingText = true
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(draft.displayTitle)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(MuralColor.orange)
-                                Text(verbatim: draft.text)
-                                    .font(.subheadline)
-                                    .foregroundStyle(MuralColor.ink)
-                                    .lineLimit(2)
-                                    .multilineTextAlignment(.leading)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            ForEach(model.parkedDrafts.reversed()) { draft in
+                HStack {
+                    Button {
+                        guard model.restoreDraft(id: draft.id) else { return }
+                        showingParkedDrafts = false
+                        showingTextInput = true
+                        editingText = true
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(draft.displayTitle).font(.caption)
+                            Text(verbatim: draft.text).lineLimit(2)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("恢复到输入框，不会立即翻译")
-                        Button { draftPendingDiscard = draft } label: {
-                            Image(systemName: "trash")
-                                .font(.subheadline)
-                                .foregroundStyle(MuralColor.secondary)
-                                .muralIconTarget()
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("丢弃这份暂存草稿")
-                        .accessibilityValue(Text(verbatim: "\(draft.displayTitle)，\(draft.excerpt)"))
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(MuralColor.cream, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityHint("恢复到输入框，不会立即翻译")
+                    Button { draftPendingDiscard = draft } label: {
+                        Image(systemName: "trash").muralIconTarget()
+                    }
+                    .accessibilityLabel("丢弃这份暂存草稿")
+                    .accessibilityValue(Text(verbatim: "\(draft.displayTitle)，\(draft.excerpt)"))
                 }
             }
-            .padding(.top, 8)
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "tray.full.fill")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(MuralColor.orange)
-                    .frame(width: 26, height: 26)
-                    .background(MuralColor.butter, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .accessibilityHidden(true)
-                Text("暂存草稿（\(model.parkedDrafts.count)）")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(MuralColor.ink)
-            }
-        }
-        .tint(MuralColor.orange)
-        .muralCard(MuralColor.paper, cornerRadius: 18)
+        } label: { Label("暂存草稿（\(model.parkedDrafts.count)）", systemImage: "tray") }
+        .muralCard(MuralColor.paper)
     }
 
     private func unfinishedCard(_ recovery: TurnRecovery?) -> some View {
@@ -1183,32 +926,16 @@ struct TranslationView: View {
         case .chooseSourceLanguage, .chooseTargetLanguage, .changeLanguagePair: "请调整本段翻译方向"
         case nil: "待翻译原文"
         }
-        let isUrgent = recovery == .shortenSource || recovery == .checkProvider
-        let symbol = isUrgent ? "exclamationmark.circle.fill" : "pencil.line"
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(isUrgent ? MuralColor.alert : MuralColor.orange)
-                    .frame(width: 28, height: 28)
-                    .background(isUrgent ? MuralColor.alert.opacity(0.12) : MuralColor.butter, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(MuralColor.ink)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            Text(verbatim: model.sourceText)
-                .font(.body)
-                .foregroundStyle(MuralColor.secondary)
-                .lineLimit(3)
+        return VStack(alignment: .leading, spacing: 6) {
+            Label(title, systemImage: "pencil.line").font(.headline).accessibilityAddTraits(.isHeader)
+            Text(verbatim: model.sourceText).lineLimit(3)
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { recoveryActions(recovery) }.fixedSize(horizontal: true, vertical: false)
-                VStack(alignment: .leading, spacing: 8) { recoveryActions(recovery) }
+                HStack { recoveryActions(recovery) }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading) { recoveryActions(recovery) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .muralCard(MuralColor.paper, border: isUrgent ? MuralColor.alert.opacity(0.32) : MuralColor.hairline, cornerRadius: 18)
+        .muralCard(MuralColor.paper)
     }
 
     private func languageRecoveryButton(_ side: LanguageSide) -> some View {
@@ -1249,13 +976,9 @@ struct TranslationView: View {
         return "\(source) · 说完后翻译\(pauseCue)"
     }
 
-    private func directionHeading(source: String, target: String, badgeFill: Color = MuralColor.butter) -> some View {
+    private func directionHeading(source: String, target: String) -> some View {
         Text("\(source) → \(Text(verbatim: target).fontWeight(.semibold))")
-            .font(.caption.weight(.medium))
-            .foregroundStyle(MuralColor.secondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(badgeFill, in: Capsule())
+            .font(.caption).foregroundStyle(MuralColor.secondary)
             .accessibilityLabel(source == "自动识别" ? "自动识别原文，译成\(target)" : "\(source)译成\(target)")
             .accessibilityAddTraits(.isHeader)
     }
@@ -1270,7 +993,7 @@ struct TranslationView: View {
         let source = draftLanguages.source
         let target = draftLanguages.target
         let prompts = (model.captureLocale?.language.languageCode.flatMap { ConversationLanguage(rawValue: $0.identifier) } ?? .zh).microphonePrompts
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 directionHeading(source: model.captureLocale.map(ConversationLanguage.displayName(for:)) ?? source, target: target)
                 Spacer(minLength: 4)
@@ -1280,111 +1003,63 @@ struct TranslationView: View {
                 }
             }
             switch model.speechPhase {
-            case .requestingPermission:
-                ProgressView("请在系统弹窗中允许语音识别和麦克风…")
-                    .tint(MuralColor.orange)
-            case .starting, .awaitingAudio:
-                ProgressView(prompts.wait)
-                    .tint(MuralColor.orange)
+            case .requestingPermission: ProgressView("请在系统弹窗中允许语音识别和麦克风…")
+            case .starting, .awaitingAudio: ProgressView(prompts.wait)
             case .listening:
                 if !model.receivedPartial {
-                    Text(verbatim: prompts.ready)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(MuralColor.ink)
+                    Text(verbatim: prompts.ready).font(.title3.weight(.semibold))
                         .accessibilityIdentifier("microphone-ready")
                 }
-                ListeningStatusLabel(text: listeningStatus)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(MuralColor.orange)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(MuralColor.butter, in: Capsule())
-                    .accessibilityIdentifier("speech-listening-status")
+                ListeningStatusLabel(text: listeningStatus).accessibilityIdentifier("speech-listening-status")
             case .finishing: EmptyView()
-            case .idle:
-                ProgressView("正在翻译完整原文…")
-                    .tint(MuralColor.orange)
+            case .idle: ProgressView("正在翻译完整原文…")
             }
             if let issue = model.previewInterruption {
                 Text(issue.message).font(.footnote).foregroundStyle(MuralColor.secondary)
             }
             let translation = model.speechPhase == .idle ? model.translatedText : model.previewText
             if !translation.isEmpty {
-                TimelineTranslation {
-                    Text(verbatim: translation)
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(MuralColor.ink)
-                        .lineSpacing(3)
-                        .accessibilityIdentifier("draft-translation")
-                }
+                TimelineTranslation { Text(verbatim: translation).font(.title3).accessibilityIdentifier("draft-translation") }
                 if let excerpt = model.pendingCaptionExcerpt {
                     Text("待译原文：\(excerpt)")
-                        .font(.caption)
-                        .foregroundStyle(MuralColor.secondary)
+                        .font(.caption).foregroundStyle(MuralColor.secondary)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                         .accessibilityIdentifier("pending-source-excerpt")
                 }
             }
-            if model.speechPhase == .idle {
-                if !translation.isEmpty {
-                    Rectangle().fill(MuralColor.hairline).frame(height: 1)
-                }
-                Text(model.sourceText)
-                    .font(.subheadline)
-                    .foregroundStyle(MuralColor.secondary)
-            } else if model.receivedPartial {
-                if !translation.isEmpty {
-                    Rectangle().fill(MuralColor.hairline).frame(height: 1)
-                }
-                Text("\(Text(verbatim: model.caption.repeated).fontWeight(.medium).foregroundStyle(MuralColor.ink))\(Text(verbatim: model.caption.tentative).foregroundStyle(MuralColor.secondary))")
-                    .font(.subheadline)
+            if model.speechPhase == .idle { Text(model.sourceText).foregroundStyle(MuralColor.secondary) }
+            else if model.receivedPartial {
+                Text("\(Text(verbatim: model.caption.repeated).fontWeight(.semibold))\(Text(verbatim: model.caption.tentative).foregroundStyle(MuralColor.secondary))")
                     .accessibilityLabel(Text(verbatim: model.sourceText))
             }
             if model.speechPhase == .finishing {
                 let control = model.recordingControl
                 Button { model.performRecordingControl(control) } label: {
-                    Label(replyControls.cancelWait, systemImage: "xmark.circle")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(MuralColor.secondary)
-                        .frame(minHeight: 44)
+                    Label(replyControls.cancelWait, systemImage: "xmark.circle").frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("cancel-final-wait")
             }
         }
         .font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
-        .muralCard(MuralColor.paper, border: MuralColor.orange.opacity(0.55), borderWidth: 1.5, cornerRadius: 22)
-        .shadow(color: MuralColor.orange.opacity(0.10), radius: 14, x: 0, y: 4)
+        .muralCard(MuralColor.paper)
         .padding(lanePadding(for: TurnLanguagePair(source: source, target: target), inset: laneInset))
     }
 
     private func turnCard(_ turn: TranslationRecord, laneInset: CGFloat) -> some View {
         let playing = model.speakingTurnID == turn.id
-        let pair = TurnLanguagePair(turn: turn)
-        let isReverse = pair?.lane(relativeTo: model.firstTurnPair) == .reverse
-        let cardFill = isReverse ? MuralColor.butter : MuralColor.paper
-        let cardBorder = isReverse ? MuralColor.orange.opacity(0.22) : MuralColor.hairline
-        let pillFill = isReverse ? MuralColor.paper : MuralColor.butter
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                directionHeading(source: turn.effectiveSourceLanguage, target: turn.targetLanguage, badgeFill: pillFill)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                directionHeading(source: turn.effectiveSourceLanguage, target: turn.targetLanguage)
                 Spacer(minLength: 4)
                 TurnHistoryFavorite(store: model.store, id: turn.id)
             }
-            Text(turn.translatedText)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(MuralColor.ink)
-                .lineSpacing(3)
-                .textSelection(.enabled)
-                .accessibilityIdentifier("translated-text")
-            Rectangle()
-                .fill(MuralColor.hairline)
-                .frame(height: 1)
+            Text(turn.translatedText).font(.title3).textSelection(.enabled).accessibilityIdentifier("translated-text")
             TurnOriginalText(text: turn.sourceText) { followsNewest = false }
             TurnHistoryRecovery(store: model.store, turn: turn)
             if let issue = model.playbackIssue, issue.turnID == turn.id { TurnPlaybackNotice(issue: issue) }
             turnActionLayout {
-                replyControl(turn, pillFill: pillFill)
-                HStack(spacing: 4) {
+                replyControl(turn)
+                HStack(spacing: 2) {
                     Menu {
                         SlowReplayAction { model.replaySlowly(turn) }.disabled(model.speechPhase != .idle)
                         if let direction = ReplyDirection(to: turn) {
@@ -1409,12 +1084,7 @@ struct TranslationView: View {
                             Menu("选择语音回复的目标语言") { ReplyLanguageChoices(turn: turn) { requestRecording(reply: $0) } }
                                 .disabled(replyUnavailable)
                         }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .font(.body)
-                            .foregroundStyle(MuralColor.secondary)
-                            .muralIconTarget()
-                    }
+                    } label: { Image(systemName: "ellipsis.circle").muralIconTarget() }
                     .accessibilityLabel("更多本段操作")
                     TurnPresentationButton(turn: turn) {
                         editingText = false
@@ -1428,7 +1098,7 @@ struct TranslationView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
-        .muralCard(cardFill, border: cardBorder, cornerRadius: 20, verticalPadding: 11)
+        .muralCard(MuralColor.butter)
         .contextMenu {
             Button { model.copy(turn.translatedText) } label: { Label("复制本段译文", systemImage: "doc.on.doc") }
             Button { model.copy(turn.sourceText) } label: { Label("复制原文", systemImage: "doc.on.doc.fill") }
@@ -1452,7 +1122,7 @@ struct TranslationView: View {
             .disabled(model.speechPhase != .idle || model.isTranslating)
             ShareLink(item: turn.translatedText) { Label("分享本段译文", systemImage: "square.and.arrow.up") }
         }
-        .padding(lanePadding(for: pair, inset: laneInset))
+        .padding(lanePadding(for: TurnLanguagePair(turn: turn), inset: laneInset))
     }
 
     private var replyUnavailable: Bool { model.speechPhase != .idle || model.isTranslating || model.needsProviderSetup }
@@ -1464,32 +1134,21 @@ struct TranslationView: View {
         editingText = true
     }
 
-    @ViewBuilder private func replyControl(_ turn: TranslationRecord, pillFill: Color) -> some View {
+    @ViewBuilder private func replyControl(_ turn: TranslationRecord) -> some View {
         Group {
             if let direction = ReplyDirection(to: turn) {
                 Button { requestRecording(reply: direction) } label: {
                     Label("用\(turn.targetLanguage)回复", systemImage: "arrowshape.turn.up.left")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(MuralColor.orange)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                        .background(pillFill, in: Capsule())
                 }
-                .buttonStyle(.plain)
                 .accessibilityHint("开始听\(direction.source.title)，译成\(direction.target.title)")
             } else if turn.sourceLanguage == "自动识别" {
                 Menu {
                     Section("回复要译成哪种语言？") { ReplyLanguageChoices(turn: turn) { requestRecording(reply: $0) } }
-                } label: {
-                    Label("用\(turn.targetLanguage)回复", systemImage: "arrowshape.turn.up.left")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(MuralColor.orange)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                        .background(pillFill, in: Capsule())
-                }
+                } label: { Label("用\(turn.targetLanguage)回复", systemImage: "arrowshape.turn.up.left") }
             }
         }
+        .font(.subheadline)
+        .frame(minHeight: 44)
         .disabled(replyUnavailable)
     }
 
@@ -1704,68 +1363,22 @@ private struct SpeechDirectionChoiceView: View {
             List {
                 Group {
                 Section("一键调整") {
-                    Button { choose(.source, suggestedLanguage) } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "bolt.fill")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(MuralColor.orange)
-                                .frame(width: 28, height: 28)
-                                .background(MuralColor.butter, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                .accessibilityHidden(true)
-                            Text("收音改为\(suggestedLanguage.title)（\(suggestedLanguage.title) → \(sharedLanguage)）")
-                                .foregroundStyle(MuralColor.ink)
-                        }
+                    Button("收音改为\(suggestedLanguage.title)（\(suggestedLanguage.title) → \(sharedLanguage)）") {
+                        choose(.source, suggestedLanguage)
                     }
-                    Button { choose(.target, suggestedLanguage) } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "arrow.left.arrow.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(MuralColor.orange)
-                                .frame(width: 28, height: 28)
-                                .background(MuralColor.butter, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                .accessibilityHidden(true)
-                            Text("目标改为\(suggestedLanguage.title)（\(sharedLanguage) → \(suggestedLanguage.title)）")
-                                .foregroundStyle(MuralColor.ink)
-                        }
+                    Button("目标改为\(suggestedLanguage.title)（\(sharedLanguage) → \(suggestedLanguage.title)）") {
+                        choose(.target, suggestedLanguage)
                     }
                 }
                 Section {
                     ForEach([LanguageSide.source, .target]) { side in
                         let title = side == .source ? "更改收音语言" : "更改目标语言"
-                        let symbol = side == .source ? "mic.fill" : "globe"
-                        NavigationLink {
+                        NavigationLink(title) {
                             List(ConversationLanguage.allCases.filter { $0.title != sharedLanguage }, id: \.self) { language in
-                                Button { choose(side, language) } label: {
-                                    HStack(spacing: 12) {
-                                        Text(language.rawValue.uppercased())
-                                            .font(.caption2.weight(.bold).monospaced())
-                                            .foregroundStyle(MuralColor.orange)
-                                            .frame(minWidth: 40, minHeight: 26)
-                                            .padding(.horizontal, 4)
-                                            .background(MuralColor.butter, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                            .accessibilityHidden(true)
-                                        Text(language.title)
-                                            .foregroundStyle(MuralColor.ink)
-                                        Spacer()
-                                    }
-                                    .contentShape(Rectangle())
-                                }
-                                .accessibilityLabel(language.title)
-                                .muralListRows()
+                                Button(language.title) { choose(side, language) }.muralListRows()
                             }
                             .muralListSurface()
                             .navigationTitle(title)
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: symbol)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(MuralColor.orange)
-                                    .frame(width: 28, height: 28)
-                                    .background(MuralColor.butter, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                    .accessibilityHidden(true)
-                                Text(title)
-                                    .foregroundStyle(MuralColor.ink)
-                            }
                         }
                     }
                 } header: { Text("麦克风和目标语言都是\(sharedLanguage)") } footer: {
@@ -1827,19 +1440,6 @@ private struct LanguageChoiceView: View {
         }
     }
 
-    private struct LanguagePairRow: Identifiable {
-        let left: String
-        let right: String?
-        var id: String { left }
-    }
-
-    private var commonLanguageRows: [LanguagePairRow] {
-        let items = commonLanguages
-        return stride(from: 0, to: items.count, by: 2).map { index in
-            LanguagePairRow(left: items[index], right: index + 1 < items.count ? items[index + 1] : nil)
-        }
-    }
-
     var body: some View {
         NavigationStack {
             List {
@@ -1880,26 +1480,8 @@ private struct LanguageChoiceView: View {
                     }
                 } else {
                     Section {
-                        if dynamicTypeSize >= .xxLarge {
-                            ForEach(commonLanguages, id: \.self) { name in
-                                languageRow(name)
-                            }
-                        } else {
-                            ForEach(commonLanguageRows) { pair in
-                                HStack(spacing: 10) {
-                                    languageTile(pair.left)
-                                    if let right = pair.right {
-                                        languageTile(right)
-                                    } else {
-                                        Color.clear
-                                            .frame(maxWidth: .infinity)
-                                            .accessibilityHidden(true)
-                                    }
-                                }
-                                .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
-                                .listRowSeparator(.hidden)
-                                .listRowBackground(Color.clear)
-                            }
+                        ForEach(commonLanguages, id: \.self) { name in
+                            languageRow(name)
                         }
                     } header: {
                         Text("常用语言")
@@ -1926,85 +1508,28 @@ private struct LanguageChoiceView: View {
         .presentationDetents([.large])
     }
 
-    private func languageTile(_ name: String) -> some View {
-        let selected = name == selection
-        let badge = Self.code(for: name).uppercased()
-        return Button { choose(activeSide, name) } label: {
-            HStack(spacing: 8) {
-                Text(badge)
-                    .font(.caption2.weight(.bold).monospaced())
-                    .foregroundStyle(selected ? MuralColor.actionText : MuralColor.orange)
-                    .frame(minWidth: 34, minHeight: 24)
-                    .padding(.horizontal, 4)
-                    .background(selected ? MuralColor.orange : MuralColor.butter, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(MuralColor.ink)
-                        .lineLimit(1)
-                    Text(Self.subtitle(for: name))
-                        .font(.caption2)
-                        .foregroundStyle(MuralColor.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                if selected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.footnote)
-                        .foregroundStyle(MuralColor.orange)
-                        .accessibilityHidden(true)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-            .background(selected ? MuralColor.butter : MuralColor.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(selected ? MuralColor.orange.opacity(0.45) : MuralColor.hairline, lineWidth: selected ? 1.5 : 1)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        .accessibilityLabel(name)
-        .accessibilityValue(Self.subtitle(for: name))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
     private func languageRow(_ name: String) -> some View {
-        let selected = name == selection
-        let badge = Self.code(for: name).uppercased()
-        return Button { choose(activeSide, name) } label: {
+        Button { choose(activeSide, name) } label: {
             HStack(spacing: 12) {
-                Text(badge)
-                    .font(.caption2.weight(.bold).monospaced())
-                    .foregroundStyle(selected ? MuralColor.actionText : MuralColor.orange)
-                    .frame(minWidth: 40, minHeight: 26)
-                    .padding(.horizontal, 4)
-                    .background(selected ? MuralColor.orange : MuralColor.butter, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name)
-                        .font(.body.weight(selected ? .semibold : .regular))
                         .foregroundStyle(MuralColor.ink)
                     Text(Self.subtitle(for: name))
                         .font(.caption)
                         .foregroundStyle(MuralColor.secondary)
                 }
                 Spacer()
-                if selected {
-                    Image(systemName: "checkmark.circle.fill")
+                if name == selection {
+                    Image(systemName: "checkmark")
                         .foregroundStyle(MuralColor.orange)
                         .accessibilityHidden(true)
                 }
             }
-            .padding(.vertical, 2)
             .contentShape(Rectangle())
         }
         .accessibilityLabel(name)
         .accessibilityValue(Self.subtitle(for: name))
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAddTraits(name == selection ? .isSelected : [])
     }
 
     private static func code(for name: String) -> String {
@@ -2071,32 +1596,21 @@ private struct MicrophoneLanguageList: View {
 
     var body: some View {
         List(choices, id: \.self) { language in
-            let selected = language == selection
-            let badge = language?.rawValue.uppercased() ?? "AUTO"
             Button { selection = language; dismiss() } label: {
-                HStack(spacing: 12) {
-                    Text(badge)
-                        .font(.caption2.weight(.bold).monospaced())
-                        .foregroundStyle(selected ? MuralColor.actionText : MuralColor.orange)
-                        .frame(minWidth: 40, minHeight: 26)
-                        .padding(.horizontal, 4)
-                        .background(selected ? MuralColor.orange : MuralColor.butter, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .accessibilityHidden(true)
+                HStack {
                     Text(verbatim: Self.title(for: language))
-                        .font(.body.weight(selected ? .semibold : .regular))
                         .foregroundStyle(MuralColor.ink)
                     Spacer()
-                    if selected {
-                        Image(systemName: "checkmark.circle.fill")
+                    if language == selection {
+                        Image(systemName: "checkmark")
                             .foregroundStyle(MuralColor.orange)
                             .accessibilityHidden(true)
                     }
                 }
-                .padding(.vertical, 2)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel(Self.title(for: language))
-            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityAddTraits(language == selection ? .isSelected : [])
             .muralListRows()
         }
         .muralListSurface()

@@ -114,7 +114,6 @@ private struct HistoryRecordText: View {
                 Button { expanded.toggle() } label: {
                     Label(expanded ? "收起全文" : "展开全文", systemImage: expanded ? "chevron.up" : "chevron.down")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(MuralColor.orange)
                         .frame(minHeight: 44)
                 }
                 .buttonStyle(.borderless)
@@ -232,19 +231,11 @@ struct HistoryView: View {
                 Section {
                     ForEach(section.records) { record in
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 6) {
-                                Text("\(record.effectiveSourceLanguage) → \(record.targetLanguage)")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(MuralColor.secondary)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(MuralColor.butter, in: Capsule())
+                            HStack {
+                                Text("\(record.effectiveSourceLanguage) → \(record.targetLanguage)").font(.caption).foregroundStyle(MuralColor.secondary)
                                 Spacer()
                                 Button { onUseAgain(record) } label: {
-                                    Image(systemName: "arrow.uturn.backward")
-                                        .font(.subheadline)
-                                        .foregroundStyle(MuralColor.secondary)
-                                        .muralIconTarget()
+                                    Image(systemName: "arrow.uturn.backward").muralIconTarget()
                                 }
                                 .buttonStyle(.borderless)
                                 .accessibilityLabel("放回翻译框")
@@ -261,14 +252,9 @@ struct HistoryView: View {
                                 SettingsStatus(notice: copiedNotice)
                                     .accessibilityElement(children: .combine).accessibilityIdentifier("history-copied")
                             }
-                            Rectangle()
-                                .fill(MuralColor.hairline)
-                                .frame(height: 1)
                             footerLayout {
-                                Text(record.createdAt.formatted(date: .omitted, time: .shortened))
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(MuralColor.secondary)
-                                HStack(spacing: 4) {
+                                Text(record.createdAt.formatted(date: .omitted, time: .shortened)).font(.caption2).foregroundStyle(MuralColor.secondary)
+                                HStack(spacing: 2) {
                                     Menu {
                                         Button {
                                             let copied = copyTranslation(record)
@@ -278,12 +264,7 @@ struct HistoryView: View {
                                             .accessibilityHint("仅复制到本机，10 分钟内可粘贴")
                                         ShareLink(item: record.translatedText) { Label("分享本段译文", systemImage: "square.and.arrow.up") }
                                         Button(role: .destructive) { deletion = .record(record) } label: { Label("删除本条", systemImage: "trash") }
-                                    } label: {
-                                        Image(systemName: "ellipsis.circle")
-                                            .font(.body)
-                                            .foregroundStyle(MuralColor.secondary)
-                                            .muralIconTarget()
-                                    }
+                                    } label: { Image(systemName: "ellipsis.circle").muralIconTarget() }
                                     .buttonStyle(.borderless)
                                     .accessibilityLabel("更多本条操作")
                                     .accessibilityValue(Text(verbatim: "\(record.targetLanguage)，\(record.playbackExcerpt)"))
@@ -294,7 +275,6 @@ struct HistoryView: View {
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                             }
                         }
-                        .muralCard(MuralColor.paper, cornerRadius: 18, verticalPadding: 10)
                         .contextMenu {
                             Button { toggleSpeech(record) } label: {
                                 Label(speakingTurnID == record.id ? "停止朗读" : "朗读本段译文",
@@ -316,8 +296,6 @@ struct HistoryView: View {
                             Button { deletion = .record(record) } label: { Label("删除本条", systemImage: "trash") }
                                 .muralDestructiveAction()
                         }
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
                         .swipeActions(edge: .leading, allowsFullSwipe: true) {
                             Button { store.toggleFavorite(record) } label: {
                                 Label(record.isFavorite ? "取消收藏" : "收藏", systemImage: record.isFavorite ? "star.slash.fill" : "star.fill")
@@ -341,10 +319,8 @@ struct HistoryView: View {
                 historyFilterStrip(totalCount: store.records.count, favoriteCount: favoriteCount, activeDirection: activeDirection)
             }
             if store.needsHistoryPreferenceReview {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(TranslationStore.historyPreferenceReviewMessage, systemImage: "exclamationmark.triangle.fill")
-                        .font(.footnote)
-                        .foregroundStyle(MuralColor.ink)
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(TranslationStore.historyPreferenceReviewMessage, systemImage: "exclamationmark.triangle").font(.footnote)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("history-preference-review")
                     ViewThatFits(in: .horizontal) {
@@ -353,24 +329,21 @@ struct HistoryView: View {
                     }
                 }
                 .buttonStyle(.bordered)
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                .frame(maxWidth: .infinity, alignment: .leading).background(MuralColor.butter)
-                .overlay(alignment: .bottom) { Rectangle().fill(MuralColor.hairline).frame(height: 1) }
+                .padding().frame(maxWidth: .infinity, alignment: .leading).background(MuralColor.butter)
+                .overlay(alignment: .bottom) { Divider() }
             }
             if needsEraseReview {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading) {
                     Text("历史已变化，没有删除任何记录。请核对后再决定是否清空。")
-                        .font(.footnote).foregroundStyle(MuralColor.ink)
                     Button("知道了") { needsEraseReview = false }
                 }
                 .buttonStyle(.bordered)
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                .frame(maxWidth: .infinity, alignment: .leading).background(MuralColor.butter)
-                .overlay(alignment: .bottom) { Rectangle().fill(MuralColor.hairline).frame(height: 1) }
+                .padding().frame(maxWidth: .infinity, alignment: .leading).background(MuralColor.butter)
+                .overlay(alignment: .bottom) { Divider() }
             }
             if let issue = store.historyIssue {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(issue.message).font(.footnote).foregroundStyle(MuralColor.ink)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(issue.message).font(.footnote)
                     if issue.offersRecovery {
                         NavigationLink("前往隐私与数据，尝试导出记录") { PrivacyView(store: store) }
                     }
@@ -381,9 +354,8 @@ struct HistoryView: View {
                         .accessibilityHint("只刷新列表，不会重新执行收藏或删除")
                 }
                 .buttonStyle(.bordered)
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                .frame(maxWidth: .infinity, alignment: .leading).background(MuralColor.butter)
-                .overlay(alignment: .bottom) { Rectangle().fill(MuralColor.hairline).frame(height: 1) }
+                .padding().frame(maxWidth: .infinity, alignment: .leading).background(MuralColor.butter)
+                .overlay(alignment: .bottom) { Divider() }
             }
             }
         }
@@ -481,7 +453,7 @@ struct HistoryView: View {
             .padding(.vertical, 8)
         }
         .background(MuralColor.cream)
-        .overlay(alignment: .bottom) { Rectangle().fill(MuralColor.hairline).frame(height: 1) }
+        .overlay(alignment: .bottom) { Divider() }
     }
 
     private func filterChip(title: String, symbol: String? = nil, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -495,11 +467,11 @@ struct HistoryView: View {
                 Text(title)
             }
             .font(.caption.weight(selected ? .semibold : .medium))
-            .foregroundStyle(selected ? MuralColor.actionText : MuralColor.secondary)
-            .padding(.horizontal, 12)
+            .foregroundStyle(selected ? MuralColor.actionText : MuralColor.ink)
+            .padding(.horizontal, 10)
             .frame(minHeight: 32)
             .background(selected ? MuralColor.orange : MuralColor.paper, in: Capsule())
-            .overlay(Capsule().strokeBorder(selected ? Color.clear : MuralColor.hairline, lineWidth: 1))
+            .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(selected ? 0 : 0.2)))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])

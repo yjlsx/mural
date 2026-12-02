@@ -91,16 +91,9 @@ struct SettingsView: View {
                     Toggle("自动朗读完整译文", isOn: Binding(get: { model.speechPreferences.autoSpeak }, set: { value in model.updateSpeechPreferences { $0.autoSpeak = value } }))
                         .tint(MuralColor.orange)
                         .accessibilityIdentifier("auto-speak-toggle")
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("语速")
-                            .font(.subheadline)
-                            .foregroundStyle(MuralColor.ink)
-                        Picker("语速", selection: Binding(get: { model.speechPreferences.rate }, set: { value in model.updateSpeechPreferences { $0.rate = value } })) {
-                            ForEach(SpeechRate.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
+                    Picker("语速", selection: Binding(get: { model.speechPreferences.rate }, set: { value in model.updateSpeechPreferences { $0.rate = value } })) {
+                        ForEach(SpeechRate.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
-                    .padding(.vertical, 2)
                     NavigationLink("按语言选择声音") { TurnVoiceSettings(model: model) }
                 } header: { Text("朗读") } footer: {
                     if model.speechPreferences.autoSpeak { Text("手动点播优先。翻译期间点过喇叭或遇到音频中断，本段只显示译文，不会补播。") }
@@ -327,10 +320,10 @@ struct SettingsView: View {
                             }
                             .font(.caption.weight(selected ? .semibold : .medium))
                             .foregroundStyle(selected ? MuralColor.actionText : MuralColor.ink)
-                            .padding(.horizontal, 11)
+                            .padding(.horizontal, 10)
                             .frame(minHeight: 28)
                             .background(selected ? MuralColor.orange : MuralColor.cream, in: Capsule())
-                            .overlay(Capsule().strokeBorder(selected ? Color.clear : MuralColor.hairline, lineWidth: 1))
+                            .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(selected ? 0 : 0.2)))
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -345,39 +338,6 @@ struct SettingsView: View {
         draft.changeAddress(to: preset.baseURL)
         draft.modelName = preset.defaultModel
         resetFeedback()
-    }
-
-    private var providerStatusRow: some View {
-        let ready = !model.needsProviderSetup && !hasUnsavedProvider
-        let symbol = hasUnsavedProvider ? "pencil.circle.fill" : (ready ? "checkmark.seal.fill" : "slider.horizontal.3")
-        let summary: String
-        if hasUnsavedProvider {
-            summary = "有未保存修改 · 保存后生效"
-        } else if ready, let host = model.configuration.normalizedBaseURL?.host {
-            summary = "已就绪 · \(host)"
-        } else {
-            summary = "未授权接口 · 文字与语音共用"
-        }
-        return HStack(spacing: 8) {
-            Image(systemName: symbol)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(ready || hasUnsavedProvider ? MuralColor.orange : MuralColor.secondary)
-                .accessibilityHidden(true)
-            Text(summary)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(ready || hasUnsavedProvider ? MuralColor.ink : MuralColor.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 4)
-            if ready, let mode = model.providerSpeechMode {
-                Text(mode.rawValue)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(MuralColor.orange)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(MuralColor.butter, in: Capsule())
-            }
-        }
     }
 
     private var providerPresetStrip: some View {
@@ -402,7 +362,7 @@ struct SettingsView: View {
                         .padding(.horizontal, 10)
                         .frame(minHeight: 28)
                         .background(active ? MuralColor.orange : MuralColor.cream, in: Capsule())
-                        .overlay(Capsule().strokeBorder(active ? Color.clear : MuralColor.hairline, lineWidth: 1))
+                        .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(active ? 0 : 0.2)))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("填入 \(preset.title) 接口预设")
@@ -417,31 +377,16 @@ struct SettingsView: View {
         let hint = providerHint
         return Group {
             Section {
-                providerStatusRow
                 providerPresetStrip
-                HStack(spacing: 10) {
-                    Image(systemName: "link")
-                        .font(.subheadline)
-                        .foregroundStyle(MuralColor.secondary)
-                        .frame(width: 18)
-                        .accessibilityHidden(true)
-                    TextField("接口地址", text: Binding(get: { draft.address }, set: { draft.changeAddress(to: $0); resetFeedback() }))
-                        .keyboardType(.URL).accessibilityIdentifier("base-url")
-                }
+                TextField("接口地址", text: Binding(get: { draft.address }, set: { draft.changeAddress(to: $0); resetFeedback() }))
+                    .keyboardType(.URL).accessibilityIdentifier("base-url")
                 if let issue = draft.addressIssue {
                     Text(issue.guidance).font(.footnote).foregroundStyle(MuralColor.secondary).accessibilityIdentifier("provider-address-guidance")
                 }
-                HStack(spacing: 10) {
-                    Image(systemName: "key.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(MuralColor.secondary)
-                        .frame(width: 18)
-                        .accessibilityHidden(true)
-                    SecureField(reauthorizingSavedKey ? "已保存 Key，留空可重新授权" : (canReuseSavedKey ? "已保存 Key，留空可继续使用" : "API Key"), text: Binding(
-                        get: { draft.enteredKey },
-                        set: { draft.enteredKey = $0; resetFeedback() }
-                    )).privacySensitive().accessibilityIdentifier("api-key")
-                }
+                SecureField(reauthorizingSavedKey ? "已保存 Key，留空可重新授权" : (canReuseSavedKey ? "已保存 Key，留空可继续使用" : "API Key"), text: Binding(
+                    get: { draft.enteredKey },
+                    set: { draft.enteredKey = $0; resetFeedback() }
+                )).privacySensitive().accessibilityIdentifier("api-key")
             } header: { Text("OpenAI 兼容接口") } footer: {
                 SettingsFooter {
                     switch hint {
@@ -496,14 +441,7 @@ struct SettingsView: View {
                 } else if let notice = model.modelCatalog.notice(keychainUnavailable: model.keychainUnavailable) {
                     SettingsStatus(notice: notice)
                 }
-                HStack(spacing: 10) {
-                    Image(systemName: "cpu")
-                        .font(.subheadline)
-                        .foregroundStyle(MuralColor.secondary)
-                        .frame(width: 18)
-                        .accessibilityHidden(true)
-                    TextField("模型名称（可手动填写）", text: nameBinding).accessibilityIdentifier("model-name")
-                }
+                TextField("模型名称（可手动填写）", text: nameBinding).accessibilityIdentifier("model-name")
                 if !quickModelChoices.isEmpty {
                     modelSuggestionStrip
                 }
@@ -682,7 +620,7 @@ private struct ProviderModelList: View {
                     .padding(.vertical, 8)
                 }
                 .background(MuralColor.cream)
-                .overlay(alignment: .bottom) { Rectangle().fill(MuralColor.hairline).frame(height: 1) }
+                .overlay(alignment: .bottom) { Divider() }
             }
         }
         .overlay { if matches.isEmpty { ContentUnavailableView.search(text: query) } }
@@ -695,11 +633,11 @@ private struct ProviderModelList: View {
         Button(action: action) {
             Text(title)
                 .font(.caption.weight(active ? .semibold : .medium))
-                .foregroundStyle(active ? MuralColor.actionText : MuralColor.secondary)
-                .padding(.horizontal, 12)
+                .foregroundStyle(active ? MuralColor.actionText : MuralColor.ink)
+                .padding(.horizontal, 10)
                 .frame(minHeight: 30)
                 .background(active ? MuralColor.orange : MuralColor.paper, in: Capsule())
-                .overlay(Capsule().strokeBorder(active ? Color.clear : MuralColor.hairline, lineWidth: 1))
+                .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(active ? 0 : 0.2)))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(active ? .isSelected : [])

@@ -126,10 +126,10 @@ struct TurnVoiceSettings: View {
                                     Text(item.title)
                                         .font(.caption.weight(active ? .semibold : .medium))
                                         .foregroundStyle(active ? MuralColor.actionText : MuralColor.ink)
-                                        .padding(.horizontal, 12)
+                                        .padding(.horizontal, 10)
                                         .frame(minHeight: 30)
                                         .background(active ? MuralColor.orange : MuralColor.cream, in: Capsule())
-                                        .overlay(Capsule().strokeBorder(active ? Color.clear : MuralColor.hairline, lineWidth: 1))
+                                        .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(active ? 0 : 0.2)))
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityAddTraits(active ? .isSelected : [])

@@ -156,11 +156,7 @@ struct TurnPresentationButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(MuralColor.secondary)
-                .muralIconTarget()
-                .background(MuralColor.ink.opacity(0.05), in: Circle())
+            Image(systemName: "arrow.up.left.and.arrow.down.right").muralIconTarget()
         }
         .buttonStyle(.borderless)
         .accessibilityLabel("给对方看本段译文")
@@ -195,14 +191,11 @@ struct TurnPresentationView: View {
         let canShrink = clampedScale > Self.minimumScale + 0.01
         let canGrow = clampedScale < Self.maximumScale - 0.01
         let isDefault = abs(clampedScale - 1.0) < 0.01
-        return HStack(spacing: 2) {
+        return HStack(spacing: 4) {
             Button {
                 textScale = max(Self.minimumScale, clampedScale - Self.scaleStep)
             } label: {
-                Image(systemName: "textformat.size.smaller")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(canShrink ? MuralColor.ink : MuralColor.secondary.opacity(0.45))
-                    .muralIconTarget()
+                Image(systemName: "textformat.size.smaller").muralIconTarget()
             }
             .buttonStyle(.plain)
             .disabled(!canShrink)
@@ -211,7 +204,7 @@ struct TurnPresentationView: View {
 
             Button { textScale = 1.0 } label: {
                 Text("\(Int((clampedScale * 100).rounded()))%")
-                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .font(.caption.weight(.medium).monospacedDigit())
                     .foregroundStyle(isDefault ? MuralColor.secondary : MuralColor.orange)
                     .padding(.horizontal, 6)
                     .frame(minHeight: 44)
@@ -224,54 +217,32 @@ struct TurnPresentationView: View {
             Button {
                 textScale = min(Self.maximumScale, clampedScale + Self.scaleStep)
             } label: {
-                Image(systemName: "textformat.size.larger")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(canGrow ? MuralColor.ink : MuralColor.secondary.opacity(0.45))
-                    .muralIconTarget()
+                Image(systemName: "textformat.size.larger").muralIconTarget()
             }
             .buttonStyle(.plain)
             .disabled(!canGrow)
             .accessibilityLabel(tools.larger)
             .accessibilityIdentifier("presented-text-larger")
         }
-        .padding(.horizontal, 4)
-        .background(MuralColor.cream, in: Capsule())
-        .overlay(Capsule().strokeBorder(MuralColor.hairline, lineWidth: 1))
     }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack {
-                            Spacer(minLength: 0)
-                            textSizeControls
-                        }
-                        PresentedTranslationText(text: turn.translatedText, language: language, fontSize: translationSize * CGFloat(clampedScale))
-                            .frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Spacer(minLength: 0)
+                        textSizeControls
                     }
-                    .padding(.horizontal, 22)
-                    .padding(.top, 14)
-                    .padding(.bottom, 24)
-                    .background(MuralColor.paper, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(MuralColor.hairline, lineWidth: 1))
-                    .shadow(color: MuralColor.cardShadow, radius: 14, x: 0, y: 4)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 20)
-                    if scrollActions { actions }
+                    PresentedTranslationText(text: turn.translatedText, language: language, fontSize: translationSize * CGFloat(clampedScale))
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if !scrollActions {
-                    actions
-                        .padding(.top, 12)
-                        .padding(.bottom, 10)
-                        .background(MuralColor.paper)
-                        .overlay(alignment: .top) { Rectangle().fill(MuralColor.hairline).frame(height: 1) }
-                        .shadow(color: MuralColor.dockShadow, radius: 14, x: 0, y: -4)
-                }
+                .padding(24)
+                if scrollActions { actions }
             }
+            .safeAreaInset(edge: .bottom) { if !scrollActions { actions.padding(.top, 8).background(MuralColor.paper) } }
             .rotationEffect(.degrees(flipped ? 180 : 0))
-            .background(MuralColor.cream.ignoresSafeArea())
+            .background(MuralColor.paper)
             .navigationTitle(language.flatMap { locale.localizedString(forLanguageCode: $0.rawValue) } ?? turn.targetLanguage)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -302,21 +273,21 @@ struct TurnPresentationView: View {
     }
 
     private var actions: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             if let issue = model.playbackIssue, issue.turnID == turn.id { TurnPlaybackNotice(issue: issue, reader: language) }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { playbackButtons }.fixedSize(horizontal: true, vertical: false)
-                VStack(spacing: 10) { playbackButtons }
+                HStack { playbackButtons }.fixedSize(horizontal: true, vertical: false)
+                VStack { playbackButtons }
             }
 
             if let language, reply != nil {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { replyButtons(language) }.fixedSize(horizontal: true, vertical: false)
-                    VStack(spacing: 10) { replyButtons(language) }
+                    HStack { replyButtons(language) }.fixedSize(horizontal: true, vertical: false)
+                    VStack { replyButtons(language) }
                 }
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal)
         .padding(.bottom, 4)
     }
 
@@ -325,51 +296,33 @@ struct TurnPresentationView: View {
         let reader = language ?? .zh
         Button { model.toggleSpeech(turn) } label: {
             Label(playing ? reader.presentationActions.stop : reader.presentationActions.listen, systemImage: playing ? "stop.fill" : "speaker.wave.2.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(playing ? MuralColor.actionText : MuralColor.ink)
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity, minHeight: 46)
-                .background(playing ? MuralColor.alert : MuralColor.butter, in: Capsule())
+                .frame(maxWidth: .infinity, minHeight: 44)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.bordered)
         .modifier(SlowReplayMenu(title: reader.presentationTools.slow) { model.replaySlowly(turn) })
         .accessibilityIdentifier("presented-playback")
         Button { model.replaySlowly(turn) } label: {
-            Label(reader.presentationTools.slow, systemImage: "tortoise")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(MuralColor.ink)
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity, minHeight: 46)
-                .background(MuralColor.cream, in: Capsule())
-                .overlay(Capsule().strokeBorder(MuralColor.hairline, lineWidth: 1))
+            Label(reader.presentationTools.slow, systemImage: "tortoise").frame(maxWidth: .infinity, minHeight: 44)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.bordered)
         .accessibilityIdentifier("presented-slow-playback")
     }
 
     @ViewBuilder private func replyButtons(_ language: ConversationLanguage) -> some View {
-        let speechUnavailable = model.needsProviderSetup || model.speechPhase != .idle || model.isTranslating
-        let textUnavailable = model.speechPhase != .idle || model.isTranslating
-        replyButton(language.presentationActions.reply, symbol: "mic.fill", prominent: true, isDisabled: speechUnavailable, make: PresentedReply.spoken)
+        replyButton(language.presentationActions.reply, symbol: "mic.fill", make: PresentedReply.spoken)
+            .muralProminentButton()
             .disabled(model.needsProviderSetup)
             .accessibilityIdentifier("presented-reply")
-        replyButton(language.keyboardReplyActions.type, symbol: "keyboard", prominent: false, isDisabled: textUnavailable, make: PresentedReply.typed)
+        replyButton(language.keyboardReplyActions.type, symbol: "keyboard", make: PresentedReply.typed)
+            .buttonStyle(.bordered)
             .accessibilityIdentifier("presented-typed-reply")
     }
 
-    @ViewBuilder private func replyButton(_ title: String, symbol: String, prominent: Bool, isDisabled: Bool, make: @escaping (ReplyDirection) -> PresentedReply) -> some View {
-        let label = Label(title, systemImage: symbol)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(prominent ? MuralColor.actionText : MuralColor.ink)
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(prominent ? MuralColor.orange : MuralColor.butter, in: Capsule())
-            .shadow(color: prominent && !isDisabled ? MuralColor.orange.opacity(0.22) : Color.clear, radius: 8, x: 0, y: 3)
-            .opacity(isDisabled ? 0.45 : 1)
+    @ViewBuilder private func replyButton(_ title: String, symbol: String, make: @escaping (ReplyDirection) -> PresentedReply) -> some View {
+        let label = Label(title, systemImage: symbol).frame(maxWidth: .infinity, minHeight: 44)
         Group {
             if let direction = ReplyDirection(to: turn) {
                 Button { reply?(make(direction)) } label: { label }
-                    .buttonStyle(.plain)
             } else if let language, turn.sourceLanguage == "自动识别" {
                 Menu {
                     Section(language.presentationActions.chooseTarget) {
@@ -377,7 +330,6 @@ struct TurnPresentationView: View {
                     }
                 } label: { label }
                 .menuStyle(.button)
-                .buttonStyle(.plain)
             }
         }
         .disabled(model.speechPhase != .idle || model.isTranslating)

@@ -173,27 +173,10 @@ private struct OfflinePackSection<Accessory: View>: View {
                 .accessibilityIdentifier("offline-caption-direction")
             switch pack.phase {
             case .checking: ProgressView("正在检查语言包…")
-            case .installed:
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(MuralColor.orange)
-                        .accessibilityHidden(true)
-                    Text("语言包已安装，可在本机翻译这一方向的字幕")
-                        .font(.footnote)
-                        .foregroundStyle(MuralColor.ink)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(MuralColor.butter, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            case .installed: Label("语言包已安装，可在本机翻译这一方向的字幕", systemImage: "checkmark.circle")
             case .downloadable:
                 Text("这个语言对受支持，需要先联网下载语言包。")
-                    .font(.footnote).foregroundStyle(MuralColor.secondary)
-                Button { pack.requestPreparation() } label: {
-                    Label("准备字幕语言包", systemImage: "arrow.down.circle.fill")
-                        .fontWeight(.semibold)
-                        .foregroundStyle(MuralColor.orange)
-                }
+                Button("准备字幕语言包") { pack.requestPreparation() }
             case .notPrepared(let issue):
                 Text(issue.message)
                 refreshButton

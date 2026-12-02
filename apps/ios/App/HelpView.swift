@@ -15,7 +15,7 @@ struct HelpTopic: Identifiable, Equatable {
             "会话开头的一行小字说明翻译在本机进行，还是把原文发往哪个接口，开口前可以先核对。",
         ]),
         HelpTopic(id: "languages", title: "选择语言和方向", symbol: "globe", points: [
-            "翻译页顶部的「原文语言」和「目标语言」轻点可打开快捷网格，长按可原地速切常用语种；两种语言都明确时，点中间的「交换语言」可以一键互换。",
+            "翻译页顶部的「原文语言」和「目标语言」轻点可搜索并切换语种，长按可原地速切常用语种；两种语言都明确时，点中间的「交换语言」可以一键互换。",
             "语言栏下方提供「中 ↔ 英」等常用组合胶囊并自动记住最近用过的语言对，点一下即可切换；选「自动识别」时，点「快捷设置收音语言」可原地展开菜单切换，或在「麦克风语言」中搜索。",
             "两种语言都明确时，底部会同时出现「对方说」按钮，面对面轮流开口无需手动切换方向；右上角的「自动朗读译文」可随时开关语音播报。",
             "系统字号调到极大时，语言操作会自动收进左上角的「翻译方向」菜单里。",
@@ -69,20 +69,14 @@ struct HelpView: View {
                     Button {
                         if open { expanded.remove(topic.id) } else { expanded.insert(topic.id) }
                     } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: topic.symbol)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(MuralColor.orange)
-                                .frame(width: 32, height: 32)
-                                .background(MuralColor.butter, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                .accessibilityHidden(true)
-                            Text(topic.title).font(.headline)
+                        HStack {
+                            Label(topic.title, systemImage: topic.symbol).font(.headline)
                             Spacer(minLength: 8)
                             Image(systemName: open ? "chevron.up" : "chevron.down")
                                 .muralSymbolSwap(open)
-                                .font(.footnote.weight(.semibold)).foregroundStyle(MuralColor.secondary).accessibilityHidden(true)
+                                .font(.footnote).foregroundStyle(MuralColor.secondary).accessibilityHidden(true)
                         }
-                        .frame(minHeight: 34)
+                        .frame(minHeight: 28)
                         .contentShape(Rectangle())
                     }
                     .foregroundStyle(MuralColor.ink)
