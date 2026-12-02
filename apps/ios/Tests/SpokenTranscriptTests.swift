@@ -1,5 +1,5 @@
 import XCTest
-import MuralCore
+@testable import MuralCore
 
 final class SpokenTranscriptTests: XCTestCase {
     func testGrowingAndRevisedResultsReplaceTheCurrentSegment() {
