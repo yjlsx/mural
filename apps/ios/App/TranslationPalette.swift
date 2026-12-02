@@ -2,14 +2,14 @@ import SwiftUI
 import UIKit
 
 enum MuralColor {
-    static let cream = adaptive(0xF3F6F4, 0x151B19)
-    static let paper = adaptive(0xFFFFFF, 0x232B28)
-    static let ink = adaptive(0x1E2B26, 0xF0F4F1)
-    static let secondary = adaptive(0x596A62, 0xB0BDB6)
-    static let alert = adaptive(0xAD3329, 0xF08A80)
-    static let orange = adaptive(0x236B5E, 0x78B9A7)
-    static let actionText = adaptive(0xFFFFFF, 0x14231E)
-    static let butter = adaptive(0xE8EFF5, 0x29343D)
+    static let cream = adaptive(0xFFF9EE, 0x1A1512)
+    static let paper = adaptive(0xFFFFFF, 0x261F1B)
+    static let ink = adaptive(0x362A22, 0xF7EFE6)
+    static let secondary = adaptive(0x6A5243, 0xC2B0A2)
+    static let alert = adaptive(0xB02A2A, 0xFF7B72)
+    static let orange = adaptive(0xC65314, 0xFF8A4D)
+    static let actionText = adaptive(0xFFFFFF, 0x24140B)
+    static let butter = adaptive(0xFFF1C7, 0x33281E)
 
     private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(uiColor: UIColor { traits in
