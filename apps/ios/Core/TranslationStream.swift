@@ -22,6 +22,7 @@ public struct TranslationStreamDecoder: Sendable {
     private var dataLines: [String] = []
     private let stripsReasoningPreamble: Bool
     private var filter: ReasoningPreambleFilter
+    private var sawReasoningField = false
     private var publishedLength = 0
     private var snapshot: String?
     private var hasVisibleResult = false
@@ -49,9 +50,9 @@ public struct TranslationStreamDecoder: Sendable {
     private static func hasSuccessfulStop(in choice: [String: Any]) throws -> Bool {
         guard let raw = choice["finish_reason"], !(raw is NSNull) else { return false }
         guard let reason = raw as? String else { throw Failure.malformed }
-        switch reason {
-        case "stop": return true
-        case "length": throw Failure.outputLimit
+        switch reason.lowercased() {
+        case "stop", "end_turn": return true
+        case "length", "max_tokens": throw Failure.outputLimit
         case "content_filter": throw Failure.refused
         case "tool_calls", "function_call": throw Failure.notTranslation
         default: throw Failure.incomplete
@@ -80,14 +81,24 @@ public struct TranslationStreamDecoder: Sendable {
         return primary
     }
 
+    private static func hasReasoningField(in message: [String: Any]) -> Bool {
+        for key in ["reasoning_content", "reasoning"] {
+            if let text = message[key] as? String, TranslationText.hasVisibleText(text) { return true }
+        }
+        return false
+    }
+
     private static func finalMessageText(in choice: [String: Any], stripsReasoningPreamble: Bool) throws -> String {
         guard let message = choice["message"] as? [String: Any] else { throw Failure.malformed }
-        guard let text = try visibleText(in: message) else { throw Failure.empty }
+        let sawReasoning = hasReasoningField(in: message)
+        guard let text = try visibleText(in: message) else {
+            throw sawReasoning ? Failure.reasoningOnly : Failure.empty
+        }
         var filter = ReasoningPreambleFilter(isEnabled: stripsReasoningPreamble)
         filter.append(text)
         filter.finish()
         guard TranslationText.hasVisibleText(filter.answer) else {
-            throw filter.hidReasoning ? Failure.reasoningOnly : Failure.empty
+            throw (filter.hidReasoning || sawReasoning) ? Failure.reasoningOnly : Failure.empty
         }
         return filter.answer
     }
@@ -149,7 +160,7 @@ public struct TranslationStreamDecoder: Sendable {
             hasVisibleResult = hasVisibleResult || TranslationText.hasVisibleText(filter.answer)
         }
         guard hasVisibleResult else {
-            guard filter.hidReasoning else { throw Failure.empty }
+            guard filter.hidReasoning || sawReasoningField else { throw Failure.empty }
             throw end == .stop ? Failure.reasoningOnly : Failure.incomplete
         }
         guard isComplete else { throw Failure.incomplete }
@@ -211,6 +222,7 @@ public struct TranslationStreamDecoder: Sendable {
         var text: String?
         if let delta = choice["delta"], !(delta is NSNull) {
             guard let message = delta as? [String: Any] else { throw Failure.malformed }
+            if Self.hasReasoningField(in: message) { sawReasoningField = true }
             text = try Self.visibleText(in: message)
         }
         if let message = choice["message"] {

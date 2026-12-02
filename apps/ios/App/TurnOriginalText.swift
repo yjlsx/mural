@@ -15,7 +15,9 @@ struct TurnOriginalText: View {
                     expanded.toggle()
                 } label: {
                     Label(expanded ? "收起原文" : "展开原文", systemImage: expanded ? "chevron.up" : "chevron.down")
-                        .font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(MuralColor.orange)
+                        .frame(minHeight: 44)
                 }
                 .buttonStyle(.borderless)
                 .accessibilityHint(expanded ? "只显示前两行" : "显示完整原文并暂停跟随最新字幕")
@@ -36,6 +38,9 @@ struct TurnOriginalText: View {
     }
 
     private var original: some View {
-        Text(verbatim: text).font(.subheadline).foregroundStyle(MuralColor.secondary)
+        Text(verbatim: text)
+            .font(.subheadline)
+            .lineSpacing(2)
+            .foregroundStyle(MuralColor.secondary)
     }
 }

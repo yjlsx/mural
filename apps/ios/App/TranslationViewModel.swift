@@ -28,7 +28,6 @@ struct SpeechInputFallback: Equatable {
         return true
     }
 }
-enum ProviderSpeechMode: String { case live = "边说边译", finalOnly = "仅翻译定稿" }
 enum TurnRecovery: Equatable {
     case reviewSource, retryTranslation, shortenSource, checkProvider
     case chooseSourceLanguage, chooseTargetLanguage, changeLanguagePair
@@ -138,7 +137,22 @@ final class TranslationViewModel: ObservableObject {
     @Published private(set) var previewText = ""
     @Published private(set) var caption = LiveCaption()
     @Published private(set) var captureReply: ReplyDirection?
+    @Published private(set) var audioLevel: Double = 0
     @Published private(set) var livePreviewsEnabled = false
+    private var capturePreservesDirection = false
+    private var pendingTurnConfiguration: TranslationConfiguration?
+    var activeDraftLanguages: (source: String, target: String) {
+        if let reply = captureReply { return (reply.source.title, reply.target.title) }
+        if isTranslating, let pending = pendingTurnConfiguration { return (pending.sourceLanguage, pending.targetLanguage) }
+        return (configuration.sourceLanguage, configuration.targetLanguage)
+    }
+    private var activeTurnConfiguration: TranslationConfiguration {
+        guard let reply = captureReply else { return configuration }
+        var next = configuration
+        next.sourceLanguage = reply.source.title
+        next.targetLanguage = reply.target.title
+        return next
+    }
     @Published private(set) var providerSpeechMode: ProviderSpeechMode?
     @Published private(set) var previewInterruption: PreviewInterruption?
     @Published private(set) var activeDeviceRequest: DeviceTranslationRequest?
@@ -205,6 +219,8 @@ final class TranslationViewModel: ObservableObject {
     private let firstTextTimeout: Duration
     private var captureTimeoutTask: Task<Void, Never>?
     private let finalResultTimeout: Duration
+    private let pauseEndTimeout: Duration
+    private var pauseEndTask: Task<Void, Never>?
     private let previewInterval: Duration
     private var previewDelayTask: Task<Void, Never>?
     private var inFlightProviderPreviewSource: String?
@@ -278,13 +294,14 @@ final class TranslationViewModel: ObservableObject {
         return access.key
     }
 
-    init(store: TranslationStore, api: (any TranslationAPIProviding)? = nil, recognizer: (any SpeechCapturing)? = nil, audioReadyTimeout: Duration = .seconds(8), firstTextTimeout: Duration = .seconds(30), finalResultTimeout: Duration = .seconds(2), previewInterval: Duration = .milliseconds(1200), speechOutput: (any TurnSpeechOutput)? = nil, credentialService: String = "com.mural.translation", credentialReader: @escaping TranslationKeychain.ProviderReader = TranslationKeychain.providerAccess(for:service:)) {
+    init(store: TranslationStore, api: (any TranslationAPIProviding)? = nil, recognizer: (any SpeechCapturing)? = nil, audioReadyTimeout: Duration = .seconds(8), firstTextTimeout: Duration = .seconds(30), finalResultTimeout: Duration = .seconds(2), previewInterval: Duration = .milliseconds(1200), speechOutput: (any TurnSpeechOutput)? = nil, credentialService: String = "com.mural.translation", credentialReader: @escaping TranslationKeychain.ProviderReader = TranslationKeychain.providerAccess(for:service:), pauseEndTimeout: Duration = .milliseconds(1800)) {
         self.store = store
         self.api = api ?? TranslationAPIClient()
         self.recognizer = recognizer ?? SpeechRecognizer()
         self.audioReadyTimeout = audioReadyTimeout
         self.firstTextTimeout = firstTextTimeout
         self.finalResultTimeout = finalResultTimeout
+        self.pauseEndTimeout = pauseEndTimeout
         self.previewInterval = previewInterval
         self.credentialService = credentialService
         self.credentialReader = credentialReader
@@ -292,12 +309,19 @@ final class TranslationViewModel: ObservableObject {
         self.speechOutput = speechOutput ?? SystemTurnSpeechOutput()
         configuration = store.configuration
         speechPreferences = store.speechPreferences
+        let initialUsesSystem: Bool
+        if #available(iOS 18, *) { initialUsesSystem = configuration.service != .custom } else { initialUsesSystem = false }
+        providerSpeechMode = (!initialUsesSystem && configuration.hasApprovedEndpoint) ? configuration.providerSpeechMode : nil
         self.speechOutput.onEnd = { [weak self] utterance, reason in
             guard let self, activeSpeech?.utterance === utterance else { return }
             switch reason {
             case .finished: endSpeech(stopOutput: false)
             case .cancelled: interruptPlayback(stopOutput: false)
             }
+        }
+        self.recognizer.onAudioLevel = { [weak self] level in
+            guard let self, self.speechPhase == .listening || self.speechPhase == .awaitingAudio else { return }
+            self.audioLevel = self.audioLevel * 0.35 + level * 0.65
         }
     }
 
@@ -306,14 +330,20 @@ final class TranslationViewModel: ObservableObject {
         change(&next)
         if next.endpointURL != configuration.endpointURL || next.service != configuration.service {
             next.approvedEndpoint = nil
+            next.providerSpeechMode = nil
         }
         guard next != configuration else { return }
         let directionChanged = next.sourceLanguage != configuration.sourceLanguage || next.targetLanguage != configuration.targetLanguage
         let adjustingDeviceLanguage = turnRecovery == .chooseSourceLanguage || turnRecovery == .chooseTargetLanguage || turnRecovery == .changeLanguagePair
         if directionChanged { typedReplyLanguage = nil }
-        if next.approvedEndpoint != configuration.approvedEndpoint { providerSpeechMode = nil }
+        if next.approvedEndpoint != configuration.approvedEndpoint {
+            next.providerSpeechMode = nil
+            providerSpeechMode = nil
+        }
         suspend()
-        turnRecovery = adjustingDeviceLanguage && directionChanged && next.service == .system ? .retryTranslation : nil
+        let nextUsesSystem: Bool
+        if #available(iOS 18, *) { nextUsesSystem = next.service != .custom } else { nextUsesSystem = false }
+        turnRecovery = adjustingDeviceLanguage && directionChanged && nextUsesSystem ? .retryTranslation : nil
         translatedText = ""
         errorMessage = nil
         noticeMessage = nil
@@ -335,11 +365,12 @@ final class TranslationViewModel: ObservableObject {
         }
     }
 
-    func configureProvider(baseURL: String, model: String, key: String?, confirmedSavedEndpoint: URL? = nil, usesModelDefaultTemperature: Bool? = nil) throws {
+    func configureProvider(baseURL: String, model: String, key: String?, confirmedSavedEndpoint: URL? = nil, usesModelDefaultTemperature: Bool? = nil, usesConversationContext: Bool? = nil) throws {
         var next = configuration
         next.baseURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         next.model = model.trimmingCharacters(in: .whitespacesAndNewlines)
         if let usesModelDefaultTemperature { next.usesModelDefaultTemperature = usesModelDefaultTemperature ? true : nil }
+        if let usesConversationContext { next.usesConversationContext = usesConversationContext ? true : nil }
         guard next.isValid, let endpoint = next.endpointURL else { throw TranslationAPIError(message: "请检查接口地址和模型名称。") }
         let recovery: TurnRecovery? = turnRecovery == .checkProvider ? .retryTranslation : (endpoint == configuration.endpointURL ? turnRecovery : nil)
         if let confirmedSavedEndpoint {
@@ -349,11 +380,13 @@ final class TranslationViewModel: ObservableObject {
             }
             try requireReadableKeychain()
             guard credentialStatus.matches(endpoint) else { throw TranslationAPIError(message: "没有与此地址匹配的已保存 Key，请重新输入并授权。") }
+            next.providerSpeechMode = nil
             providerSpeechMode = nil
         } else if let key, !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             try requireReadableKeychain()
             try TranslationKeychain.saveProviderKey(key, for: endpoint, service: credentialService)
             setCredentialStatus(.bound(endpoint.absoluteString))
+            next.providerSpeechMode = nil
             providerSpeechMode = nil
         } else {
             guard endpoint == configuration.endpointURL, readApprovedProviderKey() != nil else {
@@ -453,6 +486,7 @@ final class TranslationViewModel: ObservableObject {
         change(&next)
         speechPreferences = next
         store.speechPreferences = next
+        if !next.autoFinishOnPause { cancelPauseEndTimer() }
     }
 
     var textTurnControl: TextTurnControl {
@@ -476,6 +510,7 @@ final class TranslationViewModel: ObservableObject {
 
     func cancelPendingTranslation() {
         guard isTranslating, speechPhase == .idle else { return }
+        if let pending = pendingTurnConfiguration { alignDirectionForUnfinishedDraft(from: pending) }
         cancelTranslation()
         automaticPlaybackRoute = nil
         turnRecovery = .retryTranslation
@@ -485,7 +520,15 @@ final class TranslationViewModel: ObservableObject {
         guard scenePhase == .active, speechPhase == .idle, !isTranslating, !usesSystemTranslation,
               !needsProviderSetup, configuration.approvedEndpoint == endpoint.absoluteString else { return false }
         providerSpeechMode = mode
+        if configuration.providerSpeechMode != mode {
+            configuration.providerSpeechMode = mode
+            store.configuration = configuration
+        }
         return true
+    }
+
+    func dismissNotice() {
+        noticeMessage = nil
     }
 
     var recordingControl: RecordingControl {
@@ -497,12 +540,15 @@ final class TranslationViewModel: ObservableObject {
         }
     }
 
-    func performRecordingControl(_ control: RecordingControl, reply: ReplyDirection? = nil) {
+    func performRecordingControl(_ control: RecordingControl, reply: ReplyDirection? = nil, preservesDirection: Bool = false) {
         guard control == recordingControl, reply == nil || speechPhase == .idle else { return }
         switch control {
         case .cancelStart: cancelListening(); return
         case .cancelWait:
-            if receivedPartial { turnRecovery = .reviewSource }
+            if receivedPartial {
+                if capturePreservesDirection, let activeReply = captureReply { applyReplyDirection(activeReply) }
+                turnRecovery = .reviewSource
+            }
             cancelListening()
             return
         case .finish: finishInput(); return
@@ -528,6 +574,7 @@ final class TranslationViewModel: ObservableObject {
         prepareAutomaticPlaybackForTurn()
         receivedPartial = false
         captureReply = reply
+        capturePreservesDirection = reply != nil && preservesDirection
         livePreviewsEnabled = usesSystemTranslation || providerSpeechMode == .live
         captureLocale = locale
         let sessionID = listeningID
@@ -626,12 +673,37 @@ final class TranslationViewModel: ObservableObject {
     private func finishInput() {
         guard validateCaptureInput() else { return }
         cancelCaptureTimeout()
+        cancelPauseEndTimer()
         speechPhase = .finishing
         captureSourceLabel = nil
+        audioLevel = 0
         let window = SpeechFinalizationWindow(start: ContinuousClock().now, quietPeriod: finalResultTimeout, lastTranscript: receivedPartial ? sourceText : nil)
         finalizationWindow = window
         scheduleFinalizationTimeout(at: window.deadline)
         recognizer.endInput()
+    }
+
+    private func cancelPauseEndTimer() {
+        pauseEndTask?.cancel()
+        pauseEndTask = nil
+    }
+
+    private func schedulePauseEndIfEnabled(after delay: Duration? = nil) {
+        cancelPauseEndTimer()
+        guard speechPhase == .listening, speechPreferences.autoFinishOnPause, receivedPartial else { return }
+        let sessionID = listeningID
+        let expectedSource = sourceText
+        let deadline = ContinuousClock().now.advanced(by: delay ?? pauseEndTimeout)
+        pauseEndTask = Task { [weak self] in
+            do { try await ContinuousClock().sleep(until: deadline) } catch { return }
+            guard let self, listeningID == sessionID, speechPhase == .listening,
+                  speechPreferences.autoFinishOnPause, sourceText == expectedSource else { return }
+            if audioLevel > 0.22 {
+                schedulePauseEndIfEnabled(after: .milliseconds(600))
+                return
+            }
+            finishInput()
+        }
     }
 
     private func scheduleFinalizationTimeout(at deadline: ContinuousClock.Instant) {
@@ -647,7 +719,10 @@ final class TranslationViewModel: ObservableObject {
     private func receiveSpeech(_ event: SpeechCaptureEvent, sessionID: UUID) {
         guard sessionID == listeningID, speechPhase == .awaitingAudio || speechPhase == .listening || speechPhase == .finishing else { return }
         guard validateCaptureInput() else { return }
-        if let window = finalizationWindow, ContinuousClock().now >= window.deadline { finishWithoutFinalText(); return }
+        if let window = finalizationWindow, ContinuousClock().now >= window.deadline {
+            // A final transcript that arrives after the quiet period is still better than the last partial.
+            guard case .final = event else { finishWithoutFinalText(); return }
+        }
         switch event {
         case .audioReady: markAudioReady()
         case .partial(let rawText):
@@ -657,34 +732,19 @@ final class TranslationViewModel: ObservableObject {
             if finalizationWindow?.notePartial(text, at: ContinuousClock().now) == true, let window = finalizationWindow {
                 scheduleFinalizationTimeout(at: window.deadline)
             }
+            let changed = !receivedPartial || text != sourceText
             beginSpokenSourceIfNeeded()
             caption = LiveCaption(previous: receivedPartial ? sourceText : "", current: text)
             refreshVisiblePreview(for: text)
             receivedPartial = true
             sourceText = text
             queuePreview()
+            if changed { schedulePauseEndIfEnabled() }
         case .final(let text):
             let finalText = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard TranslationText.hasVisibleText(finalText) else { finishWithoutFinalText(); return }
             beginSpokenSourceIfNeeded()
-            let matchingPreview = completedPreview.flatMap { $0.source == finalText ? $0.translation : nil }
-            let draftSource = visiblePreviewSource.flatMap { !previewText.isEmpty && LiveCaption.canCarryPreview(from: $0, into: finalText) ? $0 : nil }
-            let draft = draftSource == nil ? "" : previewText
-            let pausedProvider = previewInterruption?.providerFailure
-            if matchingPreview == nil, inFlightProviderPreviewSource == finalText || devicePreviewRequest?.text == finalText {
-                sourceText = finalText
-                inFlightProviderPreviewSource = nil
-                isTranslating = true
-                cancelListening()
-                turnRecovery = nil
-                translatedText = draft
-            } else {
-                cancelListening()
-                sourceText = finalText
-                if let matchingPreview { complete(matchingPreview, source: finalText, configuration: configuration) }
-                else { scheduleTranslation(draft: draft, pausedProvider: pausedProvider) }
-            }
-            if isTranslating { visiblePreviewSource = draftSource }
+            finalizeSpokenTurn(finalText)
         case .interrupted(let lastTranscript):
             if let lastTranscript, TranslationText.hasVisibleText(lastTranscript) {
                 beginSpokenSourceIfNeeded()
@@ -696,6 +756,29 @@ final class TranslationViewModel: ObservableObject {
         }
     }
 
+    private func finalizeSpokenTurn(_ finalText: String) {
+        let turnConfiguration = activeTurnConfiguration
+        let matchingPreview = completedPreview.flatMap { $0.source == finalText ? $0.translation : nil }
+        let draftSource = visiblePreviewSource.flatMap { !previewText.isEmpty && LiveCaption.canCarryPreview(from: $0, into: finalText) ? $0 : nil }
+        let draft = draftSource == nil ? "" : previewText
+        let pausedProvider = previewInterruption?.providerFailure
+        if matchingPreview == nil, inFlightProviderPreviewSource == finalText || devicePreviewRequest?.text == finalText {
+            sourceText = finalText
+            inFlightProviderPreviewSource = nil
+            pendingTurnConfiguration = turnConfiguration
+            isTranslating = true
+            cancelListening()
+            turnRecovery = nil
+            translatedText = draft
+        } else {
+            cancelListening()
+            sourceText = finalText
+            if let matchingPreview { complete(matchingPreview, source: finalText, configuration: turnConfiguration) }
+            else { scheduleTranslation(draft: draft, pausedProvider: pausedProvider, configuration: turnConfiguration) }
+        }
+        if isTranslating { visiblePreviewSource = draftSource }
+    }
+
     private func beginSpokenSourceIfNeeded() {
         guard !receivedPartial else { return }
         cancelCaptureTimeout()
@@ -705,7 +788,7 @@ final class TranslationViewModel: ObservableObject {
         turnRecovery = nil
         guard let reply = captureReply else { return }
         translatedText = ""
-        applyReplyDirection(reply)
+        if !capturePreservesDirection { applyReplyDirection(reply) }
     }
 
     private func applyReplyDirection(_ reply: ReplyDirection) {
@@ -717,17 +800,31 @@ final class TranslationViewModel: ObservableObject {
         store.configuration = next
     }
 
+    private func alignDirectionForUnfinishedDraft(from turnConfiguration: TranslationConfiguration) {
+        guard turnConfiguration.sourceLanguage != configuration.sourceLanguage ||
+              turnConfiguration.targetLanguage != configuration.targetLanguage else { return }
+        var next = configuration
+        next.sourceLanguage = turnConfiguration.sourceLanguage
+        next.targetLanguage = turnConfiguration.targetLanguage
+        configuration = next
+        store.configuration = next
+    }
+
     private func finishWithoutFinalText() {
         let hasDraft = receivedPartial
         let reply = captureReply
-        cancelListening()
-        if !hasDraft {
+        guard hasDraft else {
+            cancelListening()
             speechInputFallback = SpeechInputFallback(reason: .unavailable("麦克风已关闭，没有识别到语音。可以再说一次，或改用键盘。"), reply: reply)
             return
         }
-        turnRecovery = .reviewSource
-        noticeMessage = "未收到完整语句，请核对原文后再翻译。"
+        // The recognizer did not confirm the turn in time. Translate the last transcript the
+        // person saw instead of making them tap again, and say so, so they can correct it.
+        finalizeSpokenTurn(sourceText)
+        if errorMessage == nil { noticeMessage = Self.unconfirmedTranscriptNotice }
     }
+
+    static let unconfirmedTranscriptNotice = "未等到系统确认整句，已按最后识别到的原文翻译。如有出入，可修改原文后重新翻译。"
 
     private func refreshVisiblePreview(for text: String, completedOnly: Bool = false) {
         let keepVisible = !completedOnly && (visiblePreviewSource.map { LiveCaption.canCarryPreview(from: $0, into: text) } ?? false)
@@ -762,9 +859,10 @@ final class TranslationViewModel: ObservableObject {
             previewDelayTask = nil
             guard needsPreview else { return }
             let snapshot = sourceText
+            let turnConfiguration = activeTurnConfiguration
             if activePreviewSource != nil { cancelTranslation() }
             if usesSystemTranslation {
-                guard let captureLocale, let request = DeviceTranslationRequest(id: UUID(), text: snapshot, configuration: configuration, previewLocale: captureLocale) else {
+                guard let captureLocale, let request = DeviceTranslationRequest(id: UUID(), text: snapshot, configuration: turnConfiguration, previewLocale: captureLocale) else {
                     disablePreviews(.finishLocally(DevicePreviewUnavailable.unsupportedPair.message))
                     return
                 }
@@ -779,7 +877,7 @@ final class TranslationViewModel: ObservableObject {
             }
             lastPreviewStartedAt = clock.now
             inFlightProviderPreviewSource = snapshot
-            startProviderRequest(source: snapshot, apiKey: key)
+            startProviderRequest(source: snapshot, apiKey: key, configuration: turnConfiguration)
         }
     }
 
@@ -832,7 +930,6 @@ final class TranslationViewModel: ObservableObject {
         turns.removeAll()
         store.forgetUnsavedTurns()
         parkedDrafts.removeAll()
-        providerSpeechMode = nil
     }
 
     private func parkCurrentDraft() {
@@ -926,8 +1023,13 @@ final class TranslationViewModel: ObservableObject {
     }
 
     private func suspendCaptureAndTranslation(keepPermissionRecovery: Bool = false) {
-        if receivedPartial { turnRecovery = .reviewSource }
-        else if isTranslating { turnRecovery = .retryTranslation }
+        if receivedPartial {
+            if capturePreservesDirection, let activeReply = captureReply { applyReplyDirection(activeReply) }
+            turnRecovery = .reviewSource
+        } else if isTranslating {
+            if let pending = pendingTurnConfiguration { alignDirectionForUnfinishedDraft(from: pending) }
+            turnRecovery = .retryTranslation
+        }
         resetModelCatalog()
         resetConnectionTest()
         cancelTranslation()
@@ -990,6 +1092,7 @@ final class TranslationViewModel: ObservableObject {
     private func cancelTranslation() {
         draftActionID = UUID()
         if isTranslating { visiblePreviewSource = nil; translatedText = "" }
+        pendingTurnConfiguration = nil
         inFlightProviderPreviewSource = nil
         activeDeviceRequest = nil
         deferredDeviceResult = nil
@@ -1040,6 +1143,7 @@ final class TranslationViewModel: ObservableObject {
     private func cancelListening() {
         listeningID = UUID()
         cancelCaptureTimeout()
+        cancelPauseEndTimer()
         captureAuthorized = false
         captureInputPorts.removeAll()
         captureSourceLabel = nil
@@ -1051,6 +1155,8 @@ final class TranslationViewModel: ObservableObject {
         previewText = ""
         visiblePreviewSource = nil
         captureReply = nil
+        capturePreservesDirection = false
+        audioLevel = 0
         caption = LiveCaption()
         receivedPartial = false
         lastPreviewStartedAt = nil
@@ -1075,6 +1181,16 @@ final class TranslationViewModel: ObservableObject {
         writeItems([[UTType.utf8PlainText.identifier: text]], [.localOnly: true, .expirationDate: now.addingTimeInterval(600)])
         if showsNotice { noticeMessage = Self.copiedNotice }
         return true
+    }
+
+    @discardableResult
+    func copyConversation(now: Date = .now,
+                          writeItems: @MainActor ([[String: Any]], [UIPasteboard.OptionsKey: Any]) -> Void = { UIPasteboard.general.setItems($0, options: $1) }) -> Bool {
+        let blocks = turns.map { turn in
+            "[\(turn.effectiveSourceLanguage) → \(turn.targetLanguage)]\n原文：\(turn.sourceText)\n译文：\(turn.translatedText)"
+        }
+        guard !blocks.isEmpty else { return false }
+        return copy(blocks.joined(separator: "\n\n"), now: now, showsNotice: true, writeItems: writeItems)
     }
 
     private func prepareAutomaticPlaybackForTurn() {
@@ -1135,11 +1251,13 @@ final class TranslationViewModel: ObservableObject {
         speak(turn, slowly: true)
     }
 
-    private func scheduleTranslation(draft: String = "", pausedProvider: TranslationAPIError? = nil) {
+    private func scheduleTranslation(draft: String = "", pausedProvider: TranslationAPIError? = nil, configuration turnConfiguration: TranslationConfiguration? = nil) {
         cancelTranslation()
         turnRecovery = nil
+        let effectiveConfiguration = turnConfiguration ?? configuration
         guard !input.content.isEmpty else { return }
         guard !input.exceedsLimit else {
+            alignDirectionForUnfinishedDraft(from: effectiveConfiguration)
             turnRecovery = .shortenSource
             errorMessage = "原文超过 5,000 字，请拆分后翻译。"
             return
@@ -1147,6 +1265,7 @@ final class TranslationViewModel: ObservableObject {
         errorMessage = nil
         noticeMessage = nil
         if let pausedProvider {
+            alignDirectionForUnfinishedDraft(from: effectiveConfiguration)
             translatedText = ""
             automaticPlaybackRoute = nil
             turnRecovery = TurnRecovery(pausedProvider.recovery)
@@ -1156,28 +1275,32 @@ final class TranslationViewModel: ObservableObject {
         let snapshot = String(input.content)
         translatedText = draft
         if usesSystemTranslation {
-            startFinalDeviceRequest(for: snapshot)
+            startFinalDeviceRequest(for: snapshot, configuration: effectiveConfiguration)
             return
         }
         guard let apiKey = readApprovedProviderKey() else {
+            alignDirectionForUnfinishedDraft(from: effectiveConfiguration)
             turnRecovery = .retryTranslation
             translatedText = ""
             errorMessage = credentialFeedback("请先在设置中保存翻译接口并同意发送原文。")
             return
         }
+        pendingTurnConfiguration = effectiveConfiguration
         isTranslating = true
-        startProviderRequest(source: snapshot, apiKey: apiKey)
+        startProviderRequest(source: snapshot, apiKey: apiKey, configuration: effectiveConfiguration)
     }
 
-    private func startProviderRequest(source: String, apiKey: String) {
+    private func startProviderRequest(source: String, apiKey: String, configuration requestConfiguration: TranslationConfiguration) {
         let requestID = UUID()
         providerRequestID = requestID
-        let requestConfiguration = configuration
+        let context: [TranslationContextTurn] = requestConfiguration.usesConversationContext == true
+            ? turns.suffix(3).map { TranslationContextTurn(sourceText: $0.sourceText, translatedText: $0.translatedText) }
+            : []
         translationTask = Task { [weak self] in
             guard let self, !Task.isCancelled, providerRequestID == requestID else { return }
             let result: Result<TurnTranslation, Error>
             do {
-                let text = try await api.translate(text: source, configuration: requestConfiguration, apiKey: apiKey) { [weak self] partial in
+                let text = try await api.translate(text: source, configuration: requestConfiguration, apiKey: apiKey, context: context) { [weak self] partial in
                     guard let self, self.providerRequestID == requestID, TranslationText.hasVisibleText(partial) else { return }
                     guard !self.keepVisibleCaption(over: partial, for: source) else { return }
                     if self.inFlightProviderPreviewSource != nil {
@@ -1199,16 +1322,21 @@ final class TranslationViewModel: ObservableObject {
                 case .success(let preview):
                     acceptPreview(preview, source: source)
                     queuePreview()
-                case .failure(let error): disablePreviews(.providerPaused(.failure(for: error)))
+                case .failure(let error):
+                    let failure = TranslationAPIError.failure(for: error)
+                    // A brief hiccup only ends live captions for this turn; the confirmed turn is still sent once.
+                    disablePreviews(failure.isTransient ? .finishLocally("\(failure.message) 本段暂停临时翻译，说完后照常翻译整句。") : .providerPaused(failure))
                 }
                 return
             }
             switch result {
             case .success(let text): complete(text, source: source, configuration: requestConfiguration)
             case .failure(let error):
+                pendingTurnConfiguration = nil
                 isTranslating = false
                 visiblePreviewSource = nil
                 translatedText = ""
+                alignDirectionForUnfinishedDraft(from: requestConfiguration)
                 let failure = TranslationAPIError.failure(for: error)
                 turnRecovery = TurnRecovery(failure.recovery)
                 if !(error is CancellationError) {
@@ -1218,14 +1346,17 @@ final class TranslationViewModel: ObservableObject {
         }
     }
 
-    private func startFinalDeviceRequest(for source: String) {
-        guard let request = DeviceTranslationRequest(id: UUID(), text: source, configuration: configuration) else {
+    private func startFinalDeviceRequest(for source: String, configuration turnConfiguration: TranslationConfiguration) {
+        guard let request = DeviceTranslationRequest(id: UUID(), text: source, configuration: turnConfiguration) else {
+            pendingTurnConfiguration = nil
             activeDeviceRequest = nil
             isTranslating = false
+            alignDirectionForUnfinishedDraft(from: turnConfiguration)
             turnRecovery = .changeLanguagePair
             errorMessage = "请选择两种不同的受支持语言，或将原文设为自动识别。"
             return
         }
+        pendingTurnConfiguration = turnConfiguration
         isTranslating = true
         activeDeviceRequest = request
     }
@@ -1252,17 +1383,20 @@ final class TranslationViewModel: ObservableObject {
 
     private func finishFinalDeviceRequest(_ request: DeviceTranslationRequest, result: Result<TurnTranslation, Error>) {
         deferredDeviceResult = nil
+        let turnConfiguration = pendingTurnConfiguration ?? configuration
         if request.requiresInstalledPack, case .failure(let error) = result, DevicePreviewUnavailable(error: error) != nil {
-            startFinalDeviceRequest(for: request.text)
+            startFinalDeviceRequest(for: request.text, configuration: turnConfiguration)
             return
         }
+        pendingTurnConfiguration = nil
         activeDeviceRequest = nil
         isTranslating = false
         visiblePreviewSource = nil
         switch result {
-        case .success(let text): complete(text, source: request.text, configuration: configuration)
+        case .success(let text): complete(text, source: request.text, configuration: turnConfiguration)
         case .failure(let error):
             translatedText = ""
+            alignDirectionForUnfinishedDraft(from: turnConfiguration)
             switch DeviceTranslationFeedback(error: error) {
             case .cancelled:
                 turnRecovery = .retryTranslation
@@ -1276,11 +1410,13 @@ final class TranslationViewModel: ObservableObject {
 
     private func complete(_ result: TurnTranslation, source: String, configuration: TranslationConfiguration) {
         let text = result.text
+        pendingTurnConfiguration = nil
         visiblePreviewSource = nil
         let route = automaticPlaybackRoute
         automaticPlaybackRoute = nil
         isTranslating = false
         guard TranslationText.hasVisibleText(text) else {
+            alignDirectionForUnfinishedDraft(from: configuration)
             translatedText = ""
             turnRecovery = .retryTranslation
             errorMessage = "未收到译文，请重试。"

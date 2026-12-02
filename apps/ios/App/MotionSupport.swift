@@ -24,6 +24,57 @@ struct ListeningStatusLabel: View {
     }
 }
 
+struct LiveAudioMeter: View {
+    let level: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let weights: [Double] = [0.45, 0.8, 1.0, 0.72, 0.4]
+
+    var body: some View {
+        let active = !reduceMotion && MotionPolicy.allowsRepeatingEffects
+        let clamped = active ? min(1, max(0, level)) : 0
+        HStack(spacing: 3) {
+            ForEach(0..<Self.weights.count, id: \.self) { index in
+                let barHeight = 4 + (clamped * Self.weights[index] * 14)
+                Capsule()
+                    .fill(MuralColor.orange)
+                    .frame(width: 3, height: CGFloat(barHeight))
+            }
+        }
+        .frame(height: 18)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: clamped)
+        .accessibilityHidden(true)
+    }
+}
+
+struct RecordingPulseDot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulsing = false
+
+    var body: some View {
+        let animated = !reduceMotion && MotionPolicy.allowsRepeatingEffects
+        ZStack {
+            if animated {
+                Circle()
+                    .fill(MuralColor.alert.opacity(pulsing ? 0.08 : 0.34))
+                    .frame(width: 14, height: 14)
+                    .scaleEffect(pulsing ? 1.35 : 0.85)
+            }
+            Circle()
+                .fill(MuralColor.alert)
+                .frame(width: 8, height: 8)
+        }
+        .frame(width: 16, height: 16)
+        .onAppear {
+            guard animated else { return }
+            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                pulsing = true
+            }
+        }
+        .onDisappear { pulsing = false }
+        .accessibilityHidden(true)
+    }
+}
+
 private struct SymbolSwap<Value: Equatable>: ViewModifier {
     let value: Value
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

@@ -102,9 +102,9 @@ struct PrivacyView: View {
                     .font(.footnote).foregroundStyle(MuralColor.secondary)
             }
             Section("数据如何使用") {
-                Text("文字输入不需要麦克风权限。本机模式使用 Apple 本机翻译和本机语音识别，不支持的语音语言请改用打字。下载语言包需要联网。")
-                Text("「复制原文」和「复制本段译文」只写入本机剪贴板，10 分钟后过期。已粘贴到其他应用的文字不会被撤回；选中文字后使用的系统复制菜单和分享操作不受此限制。")
-                Text("自选接口模式会将原文发送给你授权的地址。选择「边说边译」时，临时字幕也会分次发送，服务商可能逐次计费；选择「仅翻译定稿」则不发送临时字幕。系统语音识别可能将音频发送给 Apple。Mural 不保存录音，也不会将临时译文写入历史。")
+                privacyPoint(symbol: "keyboard", text: "文字输入不需要麦克风权限。本机模式使用 Apple 本机翻译和本机语音识别，不支持的语音语言请改用打字。下载语言包需要联网。")
+                privacyPoint(symbol: "doc.on.doc", text: "「复制原文」和「复制本段译文」只写入本机剪贴板，10 分钟后过期。已粘贴到其他应用的文字不会被撤回；选中文字后使用的系统复制菜单和分享操作不受此限制。")
+                privacyPoint(symbol: "network", text: "自选接口模式会将原文发送给你授权的地址。选择「边说边译」时，临时字幕也会分次发送，服务商可能逐次计费；选择「仅翻译定稿」则不发送临时字幕。系统语音识别可能将音频发送给 Apple。Mural 不保存录音，也不会将临时译文写入历史。")
                 if let url = publishedURL("MuralPrivacyURL") { Link("完整隐私政策", destination: url) }
                 if let url = publishedURL("MuralSupportURL") { Link("联系支持", destination: url) }
             }
@@ -143,6 +143,21 @@ struct PrivacyView: View {
                 Text("无法读取的旧版对话也会永久删除，部分导出的文件不包含这些记录。旧学习内容、旧配置及独立密钥一并删除。当前翻译接口、Key 和历史保留。")
             }
         }
+    }
+
+    private func privacyPoint(symbol: String, text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: symbol)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(MuralColor.orange)
+                .frame(width: 24, height: 24)
+                .background(MuralColor.butter, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(MuralColor.ink)
+        }
+        .padding(.vertical, 2)
     }
 
     private func clearNotices() {

@@ -11,7 +11,12 @@ struct TranslationAPIError: LocalizedError, Equatable {
     enum Recovery: Equatable { case retry, checkProvider, shortenSource, reviewSource }
     let message: String
     var recovery: Recovery = .retry
+    /// A brief network or server hiccup (timeout, dropped connection, HTTP 408/425/5xx without
+    /// Retry-After). A failed live caption with this error does not stop the turn's final request.
+    var isTransient = false
     var errorDescription: String? { message }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.message == rhs.message && lhs.recovery == rhs.recovery }
 
     static func failure(for error: Error) -> Self {
         if let service = error as? Self { return service }
@@ -28,8 +33,8 @@ struct TranslationAPIError: LocalizedError, Equatable {
         case .dataNotAllowed: return Self(message: "当前无法使用蜂窝数据。请连接 Wi‑Fi，或在 iPhone「设置 → 蜂窝网络」确认蜂窝数据已打开，并允许 Mural 翻译使用。")
         case .internationalRoamingOff: return Self(message: "数据漫游已关闭，无法通过蜂窝网络联网。请连接 Wi‑Fi，或在 iPhone「设置 → 蜂窝网络」打开数据漫游（运营商可能收取漫游费用）。")
         case .callIsActive: return Self(message: "通话期间当前网络无法传输数据。请结束通话或连接 Wi‑Fi 后再试。")
-        case .networkConnectionLost: return Self(message: "与接口的连接已中断，请在网络稳定后再试。")
-        case .timedOut: return Self(message: "接口响应超时，请稍后再试。")
+        case .networkConnectionLost: return Self(message: "与接口的连接已中断，请在网络稳定后再试。", isTransient: true)
+        case .timedOut: return Self(message: "接口响应超时，请稍后再试。", isTransient: true)
         case .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost: return Self(message: "无法连接到接口，请检查网络和接口地址。")
         default: return Self(message: "请求未完成，请检查网络和接口配置。")
         }
@@ -44,10 +49,15 @@ typealias TranslationPartialHandler = @MainActor @Sendable (String) -> Void
 protocol TranslationAPIProviding {
     func fetchModels(configuration: TranslationConfiguration, apiKey: String) async throws -> [String]
     func translate(text: String, configuration: TranslationConfiguration, apiKey: String?, onPartial: TranslationPartialHandler?) async throws -> String
+    func translate(text: String, configuration: TranslationConfiguration, apiKey: String?, context: [TranslationContextTurn], onPartial: TranslationPartialHandler?) async throws -> String
     func testConnection(configuration: TranslationConfiguration, apiKey: String?) async throws
 }
 
 extension TranslationAPIProviding {
+    func translate(text: String, configuration: TranslationConfiguration, apiKey: String?, context: [TranslationContextTurn], onPartial: TranslationPartialHandler?) async throws -> String {
+        try await translate(text: text, configuration: configuration, apiKey: apiKey, onPartial: onPartial)
+    }
+
     func testConnection(configuration: TranslationConfiguration, apiKey: String?) async throws {
         _ = try await translate(text: "请仅回复 OK。", configuration: configuration, apiKey: apiKey, onPartial: nil)
     }
@@ -96,6 +106,16 @@ final class TranslationAPIClient: TranslationAPIProviding {
         apiKey: String?,
         onPartial: TranslationPartialHandler? = nil
     ) async throws -> String {
+        try await translate(text: text, configuration: configuration, apiKey: apiKey, context: [], onPartial: onPartial)
+    }
+
+    func translate(
+        text: String,
+        configuration: TranslationConfiguration,
+        apiKey: String?,
+        context: [TranslationContextTurn],
+        onPartial: TranslationPartialHandler? = nil
+    ) async throws -> String {
         guard configuration.isValid, let endpoint = configuration.endpointURL else {
             throw TranslationAPIError(message: "请先在设置中填写有效的接口地址和模型。")
         }
@@ -114,7 +134,7 @@ final class TranslationAPIClient: TranslationAPIProviding {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(onPartial == nil ? "application/json" : "text/event-stream, application/json", forHTTPHeaderField: "Accept")
-        let body = TranslationPrompts.chatCompletionBody(text: String(input.content), configuration: configuration, stream: onPartial != nil)
+        let body = TranslationPrompts.chatCompletionBody(text: String(input.content), configuration: configuration, stream: onPartial != nil, context: context)
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         return try await transport.readResponse(
             request: request,
@@ -178,19 +198,43 @@ private actor TranslationHTTPTransport {
                 data.append(byte)
             }
             try Task.checkCancellation()
-            struct Catalog: Decodable {
-                struct Model: Decodable { let id: String }
-                let data: [Model]
-            }
-            guard let catalog = try? JSONDecoder().decode(Catalog.self, from: data) else {
+            guard let names = Self.parseModelNames(from: data) else {
                 throw TranslationAPIError(message: "该接口没有返回兼容的模型列表。")
             }
-            let names = Set(catalog.data.map { $0.id.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
             guard !names.isEmpty else { throw TranslationAPIError(message: "该接口没有列出可用模型。") }
-            return names.sorted()
+            return names
         } onCancel: {
             task.cancel()
         }
+    }
+
+    private static func parseModelNames(from data: Data) -> [String]? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) else { return nil }
+        let rawItems: [Any]
+        if let object = json as? [String: Any] {
+            if let list = object["data"] as? [Any] { rawItems = list }
+            else if let list = object["models"] as? [Any] { rawItems = list }
+            else { return nil }
+        } else if let list = json as? [Any] {
+            rawItems = list
+        } else {
+            return nil
+        }
+        var names = Set<String>()
+        for item in rawItems {
+            var raw: String?
+            if let text = item as? String {
+                raw = text
+            } else if let entry = item as? [String: Any] {
+                raw = (entry["id"] as? String) ?? (entry["name"] as? String) ?? (entry["model"] as? String)
+            } else {
+                return nil
+            }
+            guard var value = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { continue }
+            if value.hasPrefix("models/"), value.count > 7 { value.removeFirst(7) }
+            names.insert(value)
+        }
+        return names.sorted()
     }
 
     func readResponse(request: URLRequest, sentTemperature: Bool, stripsReasoningPreamble: Bool, onPartial: TranslationPartialHandler?) async throws -> String {
@@ -288,10 +332,10 @@ private actor TranslationHTTPTransport {
         case 402: TranslationAPIError(message: "服务商提示账户余额或额度不足（HTTP 402），原样重发通常无效。请到服务商处核对账单和用量上限，或在接口设置中换用其他服务。", recovery: .checkProvider)
         case 403: TranslationAPIError(message: "接口拒绝了请求，请检查权限或模型访问权。", recovery: .checkProvider)
         case 404: TranslationAPIError(message: "找不到接口或模型，请检查 Base URL 和模型名称。", recovery: .checkProvider)
-        case 408, 425: TranslationAPIError(message: "接口没有及时收到完整请求（HTTP \(status)）。请检查网络后重试。")
+        case 408, 425: TranslationAPIError(message: "接口没有及时收到完整请求（HTTP \(status)）。请检查网络后重试。", isTransient: true)
         case 429: TranslationAPIError(message: "接口限制了请求（HTTP 429），可能是请求过于频繁，也可能是额度已用完。请稍等片刻再重试；多次仍被限制时，请到服务商处核对用量上限。")
         case 400..<500: TranslationAPIError(message: "接口未接受这次请求（HTTP \(status)），原样重发通常无效。请核对 Base URL 和模型名称，或联系服务商。", recovery: .checkProvider)
-        case 500, 502, 503, 504, 520..<530: TranslationAPIError(message: "接口服务暂时出错（HTTP \(status)），通常是服务商一侧的故障。请稍后重试；持续出现时请联系服务商。")
+        case 500, 502, 503, 504, 520..<530: TranslationAPIError(message: "接口服务暂时出错（HTTP \(status)），通常是服务商一侧的故障。请稍后重试；持续出现时请联系服务商。", isTransient: true)
         default: TranslationAPIError(message: "接口错误（HTTP \(status)），请稍后重试或联系服务商。")
         }
     }

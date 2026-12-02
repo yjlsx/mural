@@ -7,10 +7,21 @@ struct SpeechVoiceOption: Identifiable {
     let language: String
     let quality: AVSpeechSynthesisVoiceQuality
 
+    var regionName: String {
+        Locale(identifier: "zh-Hans").localizedString(forIdentifier: language) ?? language
+    }
+
+    var qualityBadge: String? {
+        switch quality {
+        case .premium: "高品质"
+        case .enhanced: "增强"
+        default: nil
+        }
+    }
+
     var title: String {
-        let region = Locale(identifier: "zh-Hans").localizedString(forIdentifier: language) ?? language
-        let tier = quality == .premium ? " · 高品质" : quality == .enhanced ? " · 增强" : ""
-        return "\(name) · \(region)\(tier)"
+        let tier = qualityBadge.map { " · \($0)" } ?? ""
+        return "\(name) · \(regionName)\(tier)"
     }
 }
 

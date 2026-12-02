@@ -27,16 +27,23 @@ public enum SpeechRate: String, CaseIterable, Codable, Equatable, Sendable {
 public struct SpeechPreferences: Codable, Equatable, Sendable {
     private enum VoiceChoice: Codable, Equatable, Sendable { case system, installed(String, locale: String?) }
     private var languageVoices: [String: VoiceChoice]?
+    private var autoFinishPause: Bool?
     public var autoSpeak: Bool
     public var voiceIdentifier: String?
     public var rate: SpeechRate
     public var automaticMicrophoneLanguage: ConversationLanguage?
 
-    public init(autoSpeak: Bool = false, voiceIdentifier: String? = nil, rate: SpeechRate = .normal, automaticMicrophoneLanguage: ConversationLanguage? = nil) {
+    public var autoFinishOnPause: Bool {
+        get { autoFinishPause == true }
+        set { autoFinishPause = newValue ? true : nil }
+    }
+
+    public init(autoSpeak: Bool = false, voiceIdentifier: String? = nil, rate: SpeechRate = .normal, automaticMicrophoneLanguage: ConversationLanguage? = nil, autoFinishOnPause: Bool = false) {
         self.autoSpeak = autoSpeak
         self.voiceIdentifier = voiceIdentifier
         self.rate = rate
         self.automaticMicrophoneLanguage = automaticMicrophoneLanguage
+        self.autoFinishPause = autoFinishOnPause ? true : nil
     }
 
     public func preferredVoice(for language: ConversationLanguage) -> String? {

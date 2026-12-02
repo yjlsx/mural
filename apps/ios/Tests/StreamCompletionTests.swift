@@ -371,4 +371,40 @@ final class StreamCompletionTests: XCTestCase {
         XCTAssertEqual(try captions(for: deltas, in: &decoder), ["<think>", "<think>标签</think>", "<think>标签</think>包起来"])
         XCTAssertEqual(try decoder.finish(), "<think>标签</think>包起来")
     }
+
+    func testCompatibleFinishReasonsHandleCaseInsensitiveStopEndTurnAndMaxTokens() throws {
+        for reason in ["STOP", "end_turn", "END_TURN"] {
+            var decoder = TranslationStreamDecoder()
+            try feed("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"你好\"},\"finish_reason\":\"\(reason)\"}]}\n\n", into: &decoder)
+            XCTAssertTrue(decoder.isComplete, reason)
+            XCTAssertEqual(try decoder.finish(), "你好")
+            let json = Data("{\"choices\":[{\"message\":{\"content\":\"你好\"},\"finish_reason\":\"\(reason)\"}]}".utf8)
+            XCTAssertEqual(try TranslationStreamDecoder.completedText(from: json), "你好")
+        }
+        for limitReason in ["LENGTH", "max_tokens"] {
+            var decoder = TranslationStreamDecoder()
+            XCTAssertThrowsError(try feed("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"半句\"},\"finish_reason\":\"\(limitReason)\"}]}\n\n", into: &decoder)) {
+                XCTAssertEqual($0 as? TranslationStreamDecoder.Failure, .outputLimit)
+            }
+        }
+    }
+
+    func testSeparateReasoningFieldsReportReasoningOnlyWhenContentIsEmptyAndKeepVisibleAnswer() throws {
+        var streamOnlyReasoning = TranslationStreamDecoder()
+        try feed("data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Analyzing...\",\"content\":null}}]}\n\n", into: &streamOnlyReasoning)
+        try feed("data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n", into: &streamOnlyReasoning)
+        XCTAssertThrowsError(try streamOnlyReasoning.finish()) {
+            XCTAssertEqual($0 as? TranslationStreamDecoder.Failure, .reasoningOnly)
+        }
+
+        let jsonOnlyReasoning = Data(#"{"choices":[{"message":{"role":"assistant","reasoning":"Internal thoughts","content":null},"finish_reason":"stop"}]}"#.utf8)
+        XCTAssertThrowsError(try TranslationStreamDecoder.completedText(from: jsonOnlyReasoning)) {
+            XCTAssertEqual($0 as? TranslationStreamDecoder.Failure, .reasoningOnly)
+        }
+
+        var streamWithAnswer = TranslationStreamDecoder()
+        try feed("data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Thinking...\"}}]}\n\n", into: &streamWithAnswer)
+        try feed("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"两张票\"},\"finish_reason\":\"stop\"}]}\n\n", into: &streamWithAnswer)
+        XCTAssertEqual(try streamWithAnswer.finish(), "两张票")
+    }
 }

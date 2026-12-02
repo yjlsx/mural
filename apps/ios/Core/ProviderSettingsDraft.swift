@@ -7,11 +7,13 @@ public struct ProviderSettingsDraft {
     public var modelName: String
     public var enteredKey = ""
     public var usesModelDefaultTemperature: Bool
+    public var usesConversationContext: Bool
 
     public init(_ saved: TranslationConfiguration) {
         address = saved.baseURL
         modelName = saved.model
         usesModelDefaultTemperature = saved.usesModelDefaultTemperature == true
+        usesConversationContext = saved.usesConversationContext == true
     }
 
     private func trimmed(_ value: String) -> String { value.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -33,7 +35,8 @@ public struct ProviderSettingsDraft {
 
     public func hasChanges(from saved: TranslationConfiguration) -> Bool {
         !newKey.isEmpty || trimmed(address) != trimmed(saved.baseURL) || trimmed(modelName) != trimmed(saved.model) ||
-            usesModelDefaultTemperature != (saved.usesModelDefaultTemperature == true)
+            usesModelDefaultTemperature != (saved.usesModelDefaultTemperature == true) ||
+            usesConversationContext != (saved.usesConversationContext == true)
     }
 
     public func matchesSavedEndpoint(_ saved: TranslationConfiguration, hasBoundKey: Bool) -> Bool {

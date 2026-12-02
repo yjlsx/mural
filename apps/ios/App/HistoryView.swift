@@ -61,6 +61,7 @@ private struct HistoryFavoriteButton: View {
     var body: some View {
         Button(action: toggle) {
             Image(systemName: record.isFavorite ? "star.fill" : "star")
+                .foregroundStyle(record.isFavorite ? MuralColor.orange : MuralColor.secondary)
                 .muralSymbolSwap(record.isFavorite)
                 .muralIconTarget()
         }
@@ -112,7 +113,9 @@ private struct HistoryRecordText: View {
             if expanded || translationOverflows || originalOverflows {
                 Button { expanded.toggle() } label: {
                     Label(expanded ? "收起全文" : "展开全文", systemImage: expanded ? "chevron.up" : "chevron.down")
-                        .font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(MuralColor.orange)
+                        .frame(minHeight: 44)
                 }
                 .buttonStyle(.borderless)
                 .accessibilityHint(expanded ? "只显示这条记录的开头" : "显示这条记录完整的译文和原文")
@@ -195,6 +198,7 @@ struct HistoryView: View {
     let startTranslating: () -> Void
     var onUseAgain: (TranslationRecord) -> Void
     @State private var favoritesOnly = false
+    @State private var selectedDirection: String?
     @State private var search = ""
     @State private var deletion: Deletion?
     @State private var needsEraseReview = false
@@ -204,11 +208,23 @@ struct HistoryView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
 
+    private func directionLabel(for record: TranslationRecord) -> String {
+        "\(record.effectiveSourceLanguage) → \(record.targetLanguage)"
+    }
+
+    private var availableDirections: [String] {
+        var seen = Set<String>()
+        return store.records.map(directionLabel(for:)).filter { seen.insert($0).inserted }
+    }
+
     var body: some View {
         let query = HistoryQuery(search)
-        let showsAllHistory = !favoritesOnly && search.isEmpty
+        let activeDirection = selectedDirection.flatMap { availableDirections.contains($0) ? $0 : nil }
+        let showsAllHistory = !favoritesOnly && search.isEmpty && activeDirection == nil
+        let favoriteCount = store.records.filter(\.isFavorite).count
         let matches = query.isEmpty ? store.records : store.records.filter(query.matches)
-        let visibleRecords = favoritesOnly ? matches.filter(\.isFavorite) : matches
+        let scopedMatches = activeDirection.map { pair in matches.filter { directionLabel(for: $0) == pair } } ?? matches
+        let visibleRecords = favoritesOnly ? scopedMatches.filter(\.isFavorite) : scopedMatches
         let sections = HistoryDaySection.sections(for: visibleRecords, now: dayReference)
         let footerLayout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())
         List {
@@ -216,14 +232,22 @@ struct HistoryView: View {
                 Section {
                     ForEach(section.records) { record in
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("\(record.effectiveSourceLanguage) → \(record.targetLanguage)").font(.caption).foregroundStyle(MuralColor.secondary)
+                            HStack(spacing: 6) {
+                                Text("\(record.effectiveSourceLanguage) → \(record.targetLanguage)")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(MuralColor.secondary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(MuralColor.butter, in: Capsule())
                                 Spacer()
                                 Button { onUseAgain(record) } label: {
-                                    Image(systemName: "arrow.uturn.backward").muralIconTarget()
+                                    Image(systemName: "arrow.uturn.backward")
+                                        .font(.subheadline)
+                                        .foregroundStyle(MuralColor.secondary)
+                                        .muralIconTarget()
                                 }
-                                    .buttonStyle(.borderless)
-                                    .accessibilityLabel("放回翻译框")
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("放回翻译框")
                                 HistoryFavoriteButton(record: record) { store.toggleFavorite(record) }
                             }
                             HistoryRecordText(record: record, expanded: Binding(get: { expandedRecords.contains(record.id) }, set: { showsAll in
@@ -237,9 +261,14 @@ struct HistoryView: View {
                                 SettingsStatus(notice: copiedNotice)
                                     .accessibilityElement(children: .combine).accessibilityIdentifier("history-copied")
                             }
+                            Rectangle()
+                                .fill(MuralColor.hairline)
+                                .frame(height: 1)
                             footerLayout {
-                                Text(record.createdAt.formatted(date: .omitted, time: .shortened)).font(.caption2).foregroundStyle(MuralColor.secondary)
-                                HStack(spacing: 2) {
+                                Text(record.createdAt.formatted(date: .omitted, time: .shortened))
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(MuralColor.secondary)
+                                HStack(spacing: 4) {
                                     Menu {
                                         Button {
                                             let copied = copyTranslation(record)
@@ -249,7 +278,12 @@ struct HistoryView: View {
                                             .accessibilityHint("仅复制到本机，10 分钟内可粘贴")
                                         ShareLink(item: record.translatedText) { Label("分享本段译文", systemImage: "square.and.arrow.up") }
                                         Button(role: .destructive) { deletion = .record(record) } label: { Label("删除本条", systemImage: "trash") }
-                                    } label: { Image(systemName: "ellipsis.circle").muralIconTarget() }
+                                    } label: {
+                                        Image(systemName: "ellipsis.circle")
+                                            .font(.body)
+                                            .foregroundStyle(MuralColor.secondary)
+                                            .muralIconTarget()
+                                    }
                                     .buttonStyle(.borderless)
                                     .accessibilityLabel("更多本条操作")
                                     .accessibilityValue(Text(verbatim: "\(record.targetLanguage)，\(record.playbackExcerpt)"))
@@ -259,6 +293,36 @@ struct HistoryView: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                             }
+                        }
+                        .muralCard(MuralColor.paper, cornerRadius: 18, verticalPadding: 10)
+                        .contextMenu {
+                            Button { toggleSpeech(record) } label: {
+                                Label(speakingTurnID == record.id ? "停止朗读" : "朗读本段译文",
+                                      systemImage: speakingTurnID == record.id ? "stop.fill" : "speaker.wave.2")
+                            }
+                            SlowReplayAction { replaySlowly(record) }
+                            Button {
+                                let copied = copyTranslation(record)
+                                copiedRecordID = copied ? record.id : nil
+                                if copied { copiedNotice.deliver() }
+                            } label: { Label("复制本段译文", systemImage: "doc.on.doc") }
+                            Button { presentTranslation(record) } label: { Label("给对方看本段译文", systemImage: "arrow.up.left.and.arrow.down.right") }
+                            Button { store.toggleFavorite(record) } label: {
+                                Label(record.isFavorite ? "取消收藏" : "收藏", systemImage: record.isFavorite ? "star.slash" : "star")
+                            }
+                            Button { onUseAgain(record) } label: { Label("放回翻译框", systemImage: "arrow.uturn.backward") }
+                            ShareLink(item: record.translatedText) { Label("分享本段译文", systemImage: "square.and.arrow.up") }
+                            Divider()
+                            Button { deletion = .record(record) } label: { Label("删除本条", systemImage: "trash") }
+                                .muralDestructiveAction()
+                        }
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            Button { store.toggleFavorite(record) } label: {
+                                Label(record.isFavorite ? "取消收藏" : "收藏", systemImage: record.isFavorite ? "star.slash.fill" : "star.fill")
+                            }
+                            .tint(MuralColor.orange)
                         }
                         .swipeActions(allowsFullSwipe: false) { Button("删除") { deletion = .record(record) }.tint(.red) }
                     }
@@ -273,9 +337,14 @@ struct HistoryView: View {
         .muralListSurface()
         .safeAreaInset(edge: .top) {
             VStack(spacing: 0) {
+            if !store.records.isEmpty && store.historyIssue == nil {
+                historyFilterStrip(totalCount: store.records.count, favoriteCount: favoriteCount, activeDirection: activeDirection)
+            }
             if store.needsHistoryPreferenceReview {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label(TranslationStore.historyPreferenceReviewMessage, systemImage: "exclamationmark.triangle").font(.footnote)
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(TranslationStore.historyPreferenceReviewMessage, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(MuralColor.ink)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("history-preference-review")
                     ViewThatFits(in: .horizontal) {
@@ -284,21 +353,24 @@ struct HistoryView: View {
                     }
                 }
                 .buttonStyle(.bordered)
-                .padding().frame(maxWidth: .infinity, alignment: .leading).background(MuralColor.butter)
-                .overlay(alignment: .bottom) { Divider() }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading).background(MuralColor.butter)
+                .overlay(alignment: .bottom) { Rectangle().fill(MuralColor.hairline).frame(height: 1) }
             }
             if needsEraseReview {
-                VStack(alignment: .leading) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("历史已变化，没有删除任何记录。请核对后再决定是否清空。")
+                        .font(.footnote).foregroundStyle(MuralColor.ink)
                     Button("知道了") { needsEraseReview = false }
                 }
                 .buttonStyle(.bordered)
-                .padding().frame(maxWidth: .infinity, alignment: .leading).background(MuralColor.butter)
-                .overlay(alignment: .bottom) { Divider() }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading).background(MuralColor.butter)
+                .overlay(alignment: .bottom) { Rectangle().fill(MuralColor.hairline).frame(height: 1) }
             }
             if let issue = store.historyIssue {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(issue.message).font(.footnote)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(issue.message).font(.footnote).foregroundStyle(MuralColor.ink)
                     if issue.offersRecovery {
                         NavigationLink("前往隐私与数据，尝试导出记录") { PrivacyView(store: store) }
                     }
@@ -309,20 +381,30 @@ struct HistoryView: View {
                         .accessibilityHint("只刷新列表，不会重新执行收藏或删除")
                 }
                 .buttonStyle(.bordered)
-                .padding().frame(maxWidth: .infinity, alignment: .leading).background(MuralColor.butter)
-                .overlay(alignment: .bottom) { Divider() }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading).background(MuralColor.butter)
+                .overlay(alignment: .bottom) { Rectangle().fill(MuralColor.hairline).frame(height: 1) }
             }
             }
         }
         .overlay {
             if visibleRecords.isEmpty && store.historyIssue == nil {
-                if !query.isEmpty && favoritesOnly && !matches.isEmpty {
+                if !query.isEmpty && favoritesOnly && !scopedMatches.isEmpty {
                     ContentUnavailableView {
                         Label("收藏中没有匹配的记录", systemImage: "star")
                     } description: {
                         Text("未收藏的历史里有匹配项。")
                     } actions: {
                         Button("在全部历史中搜索") { favoritesOnly = false }
+                            .buttonStyle(.bordered)
+                    }
+                } else if activeDirection != nil {
+                    ContentUnavailableView {
+                        Label("该语言方向下没有匹配记录", systemImage: "line.3.horizontal.decrease.circle")
+                    } description: {
+                        Text("当前筛选为「\(activeDirection ?? "")」。")
+                    } actions: {
+                        Button("清除方向筛选") { selectedDirection = nil }
                             .buttonStyle(.bordered)
                     }
                 } else if !query.isEmpty { ContentUnavailableView.search(text: search) }
@@ -348,8 +430,12 @@ struct HistoryView: View {
         .navigationTitle(favoritesOnly ? "收藏的翻译" : "翻译历史")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button { favoritesOnly.toggle() } label: { Image(systemName: favoritesOnly ? "star.fill" : "star").muralSymbolSwap(favoritesOnly) }
-                    .accessibilityLabel(favoritesOnly ? "显示全部记录" : "只看收藏")
+                Button { favoritesOnly.toggle() } label: {
+                    Image(systemName: favoritesOnly ? "star.fill" : "star")
+                        .foregroundStyle(favoritesOnly ? MuralColor.orange : MuralColor.secondary)
+                        .muralSymbolSwap(favoritesOnly)
+                }
+                .accessibilityLabel(favoritesOnly ? "显示全部记录" : "只看收藏")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 if showsAllHistory && (!store.records.isEmpty || store.historyIssue != nil) {
@@ -370,6 +456,53 @@ struct HistoryView: View {
                              primaryButton: .destructive(Text("清空全部")) { needsEraseReview = store.deleteAll(ifUnchangedFrom: scope) == .needsReview }, secondaryButton: .cancel(Text("取消")))
             }
         }
+    }
+
+    private func historyFilterStrip(totalCount: Int, favoriteCount: Int, activeDirection: String?) -> some View {
+        let directions = availableDirections
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                filterChip(title: "全部 · \(totalCount)", selected: !favoritesOnly && activeDirection == nil) {
+                    favoritesOnly = false
+                    selectedDirection = nil
+                }
+                filterChip(title: "收藏 · \(favoriteCount)", symbol: "star.fill", selected: favoritesOnly) {
+                    favoritesOnly.toggle()
+                }
+                if directions.count > 1 {
+                    ForEach(directions, id: \.self) { pair in
+                        filterChip(title: pair, selected: activeDirection == pair) {
+                            selectedDirection = (activeDirection == pair) ? nil : pair
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+        .background(MuralColor.cream)
+        .overlay(alignment: .bottom) { Rectangle().fill(MuralColor.hairline).frame(height: 1) }
+    }
+
+    private func filterChip(title: String, symbol: String? = nil, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.caption2.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
+                Text(title)
+            }
+            .font(.caption.weight(selected ? .semibold : .medium))
+            .foregroundStyle(selected ? MuralColor.actionText : MuralColor.secondary)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 32)
+            .background(selected ? MuralColor.orange : MuralColor.paper, in: Capsule())
+            .overlay(Capsule().strokeBorder(selected ? Color.clear : MuralColor.hairline, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func requestErase() {

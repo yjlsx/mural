@@ -93,6 +93,7 @@ struct DeviceTranslationJob: View {
     let request: DeviceTranslationRequest
     let finish: @MainActor (DeviceTranslationRequest, Result<TurnTranslation, Error>) -> Void
     @State private var installedSession: TranslationSession?
+    @State private var verifiedInstalledPack = false
 
     var body: some View {
         if #available(iOS 26, *), request.requiresInstalledPack, let source = request.pair.source {
@@ -100,31 +101,48 @@ struct DeviceTranslationJob: View {
                 guard !Task.isCancelled else { return }
                 let session = TranslationSession(installedSource: source, target: request.pair.target)
                 installedSession = session
-                await translate(using: session, checkPack: false)
+                await translate(using: session)
             }.onDisappear {
                 installedSession?.cancel()
                 installedSession = nil
             }
+        } else if request.requiresInstalledPack {
+            if verifiedInstalledPack {
+                Color.clear.translationTask(source: request.pair.source, target: request.pair.target) { session in
+                    await translate(using: session)
+                }
+            } else {
+                Color.clear.task { @MainActor in
+                    await verifyInstalledPackBeforeTask()
+                }
+            }
         } else {
             Color.clear.translationTask(source: request.pair.source, target: request.pair.target) { session in
-                await translate(using: session, checkPack: request.requiresInstalledPack)
+                await translate(using: session)
             }
         }
     }
 
-    @MainActor private func translate(using session: TranslationSession, checkPack: Bool) async {
+    @MainActor private func verifyInstalledPackBeforeTask() async {
         do {
             try Task.checkCancellation()
-            if checkPack {
-                guard let source = request.pair.source else { throw DevicePreviewUnavailable.unknown }
-                switch await LanguageAvailability().status(from: source, to: request.pair.target) {
-                case .installed: break
-                case .supported: throw DevicePreviewUnavailable.needsLanguagePack
-                case .unsupported: throw DevicePreviewUnavailable.unsupportedPair
-                @unknown default: throw DevicePreviewUnavailable.unknown
-                }
+            guard let source = request.pair.source else { throw DevicePreviewUnavailable.unknown }
+            switch await LanguageAvailability().status(from: source, to: request.pair.target) {
+            case .installed:
                 try Task.checkCancellation()
+                verifiedInstalledPack = true
+            case .supported: throw DevicePreviewUnavailable.needsLanguagePack
+            case .unsupported: throw DevicePreviewUnavailable.unsupportedPair
+            @unknown default: throw DevicePreviewUnavailable.unknown
             }
+        } catch {
+            finish(request, .failure(error))
+        }
+    }
+
+    @MainActor private func translate(using session: TranslationSession) async {
+        do {
+            try Task.checkCancellation()
             let response = try await session.translate(request.text)
             try Task.checkCancellation()
             finish(request, .success(TurnTranslation(response.targetText, sourceLanguage: response.sourceLanguage)))

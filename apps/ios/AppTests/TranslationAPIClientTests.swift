@@ -129,6 +129,19 @@ final class TranslationAPIClientTests: XCTestCase {
         XCTAssertNil(request.httpBodyStream)
     }
 
+    func testCatalogParsesAlternativeCompatibleSchemasAndStripsModelsPrefix() async throws {
+        let cases: [(String, [String])] = [
+            (#"{"models":[{"name":"models/gemini-2.5-flash"},{"name":"models/gemini-2.5-pro"}]}"#, ["gemini-2.5-flash", "gemini-2.5-pro"]),
+            (#"[{"id":"deepseek-chat"},{"model":"qwen-plus"}]"#, ["deepseek-chat", "qwen-plus"]),
+            (#"{"data":["qwen2.5:7b","llama3.2:latest"]}"#, ["llama3.2:latest", "qwen2.5:7b"])
+        ]
+        for (payload, expected) in cases {
+            let (api, configuration, _) = makeClient(body: Data(payload.utf8), forModels: true)
+            let names = try await api.fetchModels(configuration: configuration, apiKey: "catalog-fixture")
+            XCTAssertEqual(names, expected, payload)
+        }
+    }
+
     func testUnavailableCatalogReportsFailureWithoutRetrying() async {
         for (status, payload) in [(200, #"{"data":[]}"#), (200, "invalid"), (401, ""), (404, "")] {
             let (api, configuration, fixture) = makeClient(body: Data(payload.utf8), status: status, forModels: true)

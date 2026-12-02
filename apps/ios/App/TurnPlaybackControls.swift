@@ -15,25 +15,45 @@ struct CurrentPlaybackControl: View {
     let slowly: Bool
     let stop: (UUID) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let excerpt = turn.playbackExcerpt
+        let animated = !reduceMotion && MotionPolicy.allowsRepeatingEffects
         Button { stop(turn.id) } label: {
             HStack(spacing: 12) {
+                Image(systemName: slowly ? "tortoise.fill" : "speaker.wave.2.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(MuralColor.orange)
+                    .symbolEffect(.variableColor.iterative, isActive: animated && !slowly)
+                    .frame(width: 34, height: 34)
+                    .background(MuralColor.butter, in: Circle())
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(slowly ? "慢速朗读 · \(turn.targetLanguage)" : "正在朗读 · \(turn.targetLanguage)").font(.caption).foregroundStyle(MuralColor.secondary)
-                    Text(verbatim: excerpt).font(.subheadline).lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    Text(slowly ? "慢速朗读 · \(turn.targetLanguage)" : "正在朗读 · \(turn.targetLanguage)")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(MuralColor.secondary)
+                    Text(verbatim: excerpt)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(MuralColor.ink)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Label("停止", systemImage: "stop.fill").font(.subheadline.weight(.semibold)).fixedSize()
+                Label("停止", systemImage: "stop.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(MuralColor.alert)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(MuralColor.alert.opacity(0.12), in: Capsule())
+                    .fixedSize()
             }
-            .foregroundStyle(MuralColor.ink)
-            .padding(.horizontal, 12).padding(.vertical, 4)
-            .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 52).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(MuralColor.paper)
-        .overlay(alignment: .top) { Divider() }
+        .background(MuralColor.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(MuralColor.orange.opacity(0.28), lineWidth: 1))
+        .shadow(color: MuralColor.cardShadow, radius: 8, x: 0, y: 2)
         .accessibilityLabel("停止当前朗读")
         .accessibilityValue(Text(verbatim: (slowly ? "慢速，" : "") + "\(turn.targetLanguage)，\(excerpt)"))
         .accessibilityIdentifier("stop-current-playback")
@@ -49,8 +69,11 @@ struct TurnPlaybackButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: playing ? "stop.fill" : "speaker.wave.2.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(playing ? MuralColor.actionText : MuralColor.orange)
                 .muralSymbolSwap(playing)
                 .muralIconTarget()
+                .background(playing ? MuralColor.orange : MuralColor.orange.opacity(0.12), in: Circle())
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(playing ? "停止朗读" : "朗读本段译文")
@@ -85,8 +108,13 @@ struct TurnPlaybackNotice: View {
     var reader: ConversationLanguage? = nil
 
     var body: some View {
-        Label(issue.message(for: reader), systemImage: "speaker.slash").font(.footnote)
+        Label(issue.message(for: reader), systemImage: "speaker.slash")
+            .font(.footnote)
             .foregroundStyle(MuralColor.secondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(MuralColor.cream, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("playback-issue-\(issue.turnID)")
     }

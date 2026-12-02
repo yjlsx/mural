@@ -62,15 +62,28 @@ extension ModelCatalogState {
 struct SettingsStatus: View {
     let notice: SettingsStatusNotice
 
+    private var fill: Color {
+        switch notice.kind {
+        case .success: MuralColor.butter
+        case .failure: MuralColor.alert.opacity(0.10)
+        case .neutral: MuralColor.cream
+        }
+    }
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             switch notice.kind {
             case .success: Image(systemName: "checkmark.circle.fill").foregroundStyle(MuralColor.orange).accessibilityHidden(true)
             case .failure: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(MuralColor.alert).accessibilityHidden(true)
-            case .neutral: EmptyView()
+            case .neutral: Image(systemName: "info.circle").foregroundStyle(MuralColor.secondary).accessibilityHidden(true)
             }
             Text(verbatim: notice.text)
+                .foregroundStyle(MuralColor.ink)
         }
         .font(.footnote)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }

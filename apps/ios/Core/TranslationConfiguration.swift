@@ -4,6 +4,11 @@ public enum TranslationService: String, Codable, Hashable, Sendable {
     case system, custom
 }
 
+public enum ProviderSpeechMode: String, CaseIterable, Codable, Equatable, Sendable {
+    case live = "边说边译"
+    case finalOnly = "仅翻译定稿"
+}
+
 public struct TranslationConfiguration: Codable, Equatable, Sendable {
     public static let maximumInputCharacters = 5_000
 
@@ -14,7 +19,9 @@ public struct TranslationConfiguration: Codable, Equatable, Sendable {
     public var temperature: Double
     public var service: TranslationService?
     public var approvedEndpoint: String?
+    public var providerSpeechMode: ProviderSpeechMode?
     public var usesModelDefaultTemperature: Bool?
+    public var usesConversationContext: Bool?
 
     public init(
         baseURL: String = "https://api.openai.com/v1",
@@ -47,6 +54,7 @@ public struct TranslationConfiguration: Codable, Equatable, Sendable {
         updated.baseURL = TranslationConfiguration().baseURL
         updated.service = nil
         updated.approvedEndpoint = nil
+        updated.providerSpeechMode = nil
         return updated
     }
 

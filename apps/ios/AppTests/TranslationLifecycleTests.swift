@@ -1465,7 +1465,7 @@ final class TranslationLifecycleTests: XCTestCase {
         let observer = model.$previewInterruption.compactMap { $0 }.first().sink { _ in paused.fulfill() }
         defer { observer.cancel() }
         api.onRequest = { XCTFail("Do not send again after a failed preview") }
-        api.fail(URLError(.networkConnectionLost))
+        api.fail(URLError(.notConnectedToInternet))
         await fulfillment(of: [paused], timeout: 2)
         stream?("迟到的片段")
         XCTAssertFalse(model.livePreviewsEnabled)
@@ -1483,6 +1483,41 @@ final class TranslationLifecycleTests: XCTestCase {
         XCTAssertTrue(model.translatedText.isEmpty)
         XCTAssertTrue(model.turns.isEmpty && model.store.records.isEmpty && output.spoken.isEmpty)
         XCTAssertEqual(api.requestedTexts, ["Two tickets", "Two tickets for tomorrow"])
+    }
+
+    func testTransientPreviewHiccupPausesCaptionsButStillTranslatesConfirmedFinalTurn() async {
+        let first = expectation(description: "First preview sent")
+        let longer = expectation(description: "Longer preview sent")
+        let finalRequest = expectation(description: "Confirmed final turn sent after transient preview drop")
+        let api = SuspendedTranslationAPI { first.fulfill() }
+        let capture = ScriptedSpeechCapture()
+        let model = makeModel(api: api, recognizer: capture, previewInterval: .zero)
+        await startSpeech(model, capture: capture, previewEndpoint: model.configuration.endpointURL)
+        capture.receive?(.partial("Two tickets"))
+        await fulfillment(of: [first], timeout: 2)
+        api.onRequest = { longer.fulfill() }
+        capture.receive?(.partial("Two tickets for tomorrow"))
+        api.finish("两张票")
+        await fulfillment(of: [longer], timeout: 2)
+        let paused = expectation(description: "Transient preview failure paused live captions")
+        let observer = model.$previewInterruption.compactMap { $0 }.first().sink { _ in paused.fulfill() }
+        defer { observer.cancel() }
+        api.fail(URLError(.networkConnectionLost))
+        await fulfillment(of: [paused], timeout: 2)
+        XCTAssertFalse(model.livePreviewsEnabled)
+        XCTAssertNil(model.previewInterruption?.providerFailure)
+        XCTAssertEqual(model.previewText, "两张票")
+
+        api.onRequest = { finalRequest.fulfill() }
+        capture.receive?(.final("Two tickets for tonight"))
+        await fulfillment(of: [finalRequest], timeout: 2)
+        let saved = expectation(description: "Confirmed turn completes and saves")
+        let turnObserver = model.$turns.first(where: { !$0.isEmpty }).sink { _ in saved.fulfill() }
+        defer { turnObserver.cancel() }
+        api.finish("今晚的两张票")
+        await fulfillment(of: [saved], timeout: 2)
+        XCTAssertEqual(model.turns.map(\.translatedText), ["今晚的两张票"])
+        XCTAssertEqual(api.requestedTexts, ["Two tickets", "Two tickets for tomorrow", "Two tickets for tonight"])
     }
 
     func testPausedProviderDoesNotTurnUnconfirmedWordsIntoARetryOrDisableTheNextTurn() async {
@@ -1614,8 +1649,32 @@ final class TranslationLifecycleTests: XCTestCase {
         XCTAssertFalse(model.selectProviderSpeechMode(.live, for: endpoint))
         XCTAssertTrue(model.selectProviderSpeechMode(.live, for: try XCTUnwrap(model.configuration.endpointURL)))
         model.clearConversation()
-        XCTAssertNil(model.providerSpeechMode)
+        XCTAssertEqual(model.providerSpeechMode, .live)
+        XCTAssertEqual(model.configuration.providerSpeechMode, .live)
         XCTAssertTrue(api.requestedTexts.isEmpty)
+    }
+
+    func testProviderSpeechModePersistsAcrossRelaunchForSameEndpointAndResetsWhenKeyRemoved() throws {
+        let name = "MuralTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        let history = makeHistoryDirectory()
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        addTeardownBlock { try TranslationKeychain.remove(service: name) }
+        let store = TranslationStore(defaults: defaults, historyDirectory: history)
+        let model = TranslationViewModel(store: store, api: SuspendedTranslationAPI { XCTFail("No request") }, credentialService: name)
+        model.updateScenePhase(.active)
+        try model.configureProvider(baseURL: "https://persisted.invalid/v1", model: "fixture", key: "fixture")
+        let endpoint = try XCTUnwrap(model.configuration.endpointURL)
+        XCTAssertTrue(model.selectProviderSpeechMode(.finalOnly, for: endpoint))
+
+        let reopenedStore = TranslationStore(defaults: defaults, historyDirectory: history)
+        let reopened = TranslationViewModel(store: reopenedStore, api: SuspendedTranslationAPI { XCTFail("No request") }, credentialService: name)
+        reopened.updateScenePhase(.active)
+        XCTAssertEqual(reopened.providerSpeechMode, .finalOnly)
+
+        try reopened.removeTranslationKey()
+        XCTAssertNil(reopened.providerSpeechMode)
+        XCTAssertNil(reopened.configuration.providerSpeechMode)
     }
 
     @available(iOS 18, *)
@@ -2543,41 +2602,59 @@ final class TranslationLifecycleTests: XCTestCase {
         XCTAssertEqual(expired.deadline, start.advanced(by: .seconds(2)))
     }
 
-    func testFinalizationTimeoutPreservesEditableDraftAndNeverSendsPartial() async {
+    func testFinalizationTimeoutTranslatesLastVisiblePartialWithNotice() async {
         let capture = ScriptedSpeechCapture()
-        let api = SuspendedTranslationAPI { XCTFail("An unconfirmed draft was sent") }
+        let requested = expectation(description: "Unconfirmed last partial sent after finalization timeout")
+        let api = SuspendedTranslationAPI { requested.fulfill() }
         let model = makeModel(api: api, recognizer: capture, finalResultTimeout: .zero)
         await startSpeech(model, capture: capture)
         capture.receive?(.partial("Hello"))
-        let timedOut = expectation(description: "Incomplete draft returned for review")
+        let timedOut = expectation(description: "Timeout notice shown while translating unconfirmed partial")
         let observer = model.$noticeMessage.compactMap { $0 }.first().sink { _ in timedOut.fulfill() }
         model.toggleListening()
         model.audioRouteChanged(.oldDeviceUnavailable)
         XCTAssertEqual(model.speechPhase, .finishing)
-        await fulfillment(of: [timedOut], timeout: 2)
+        await fulfillment(of: [requested, timedOut], timeout: 2)
         capture.receive?(.final("Too late"))
-        XCTAssertEqual(model.turnRecovery, .reviewSource)
+        XCTAssertNil(model.turnRecovery)
         XCTAssertEqual(model.speechPhase, .idle)
         XCTAssertEqual(model.sourceText, "Hello")
-        XCTAssertFalse(model.isTranslating)
-        XCTAssertTrue(model.store.records.isEmpty)
-        withExtendedLifetime(observer) {}
+        XCTAssertEqual(model.noticeMessage, TranslationViewModel.unconfirmedTranscriptNotice)
+        XCTAssertTrue(model.isTranslating)
+        let saved = expectation(description: "Fallback translation completes")
+        let savedObserver = model.$turns.first(where: { !$0.isEmpty }).sink { _ in saved.fulfill() }
+        api.finish("你好")
+        await fulfillment(of: [saved], timeout: 2)
+        XCTAssertEqual(model.turns.map(\.sourceText), ["Hello"])
+        XCTAssertEqual(model.turns.map(\.translatedText), ["你好"])
+        XCTAssertEqual(model.noticeMessage, TranslationViewModel.unconfirmedTranscriptNotice)
+        XCTAssertEqual(api.requestedTexts, ["Hello"])
+        withExtendedLifetime((observer, savedObserver)) {}
     }
 
-    func testLateFinalCannotWinRaceWithQueuedTimeout() async {
+    func testLateFinalStillTranslatesConfirmedTranscriptInsteadOfPartial() async {
         let capture = ScriptedSpeechCapture()
-        let api = SuspendedTranslationAPI { XCTFail("A final outside the wait window must not be sent") }
+        let requested = expectation(description: "Late final transcript translated")
+        let api = SuspendedTranslationAPI { requested.fulfill() }
         let model = makeModel(api: api, recognizer: capture, finalResultTimeout: .zero)
         await startSpeech(model, capture: capture)
         capture.receive?(.partial("Keep this draft"))
         model.toggleListening()
         capture.receive?(.final("Arrived after deadline"))
+        await fulfillment(of: [requested], timeout: 2)
         XCTAssertEqual(model.speechPhase, .idle)
-        XCTAssertEqual(model.sourceText, "Keep this draft")
-        XCTAssertEqual(model.turnRecovery, .reviewSource)
-        XCTAssertFalse(model.isTranslating)
-        XCTAssertTrue(api.requestedTexts.isEmpty)
-        XCTAssertTrue(model.store.records.isEmpty)
+        XCTAssertEqual(model.sourceText, "Arrived after deadline")
+        XCTAssertNil(model.turnRecovery)
+        XCTAssertNil(model.noticeMessage)
+        XCTAssertTrue(model.isTranslating)
+        XCTAssertEqual(api.requestedTexts, ["Arrived after deadline"])
+        let saved = expectation(description: "Late final turn completes")
+        let savedObserver = model.$turns.first(where: { !$0.isEmpty }).sink { _ in saved.fulfill() }
+        api.finish("稍晚到达")
+        await fulfillment(of: [saved], timeout: 2)
+        XCTAssertEqual(model.turns.map(\.sourceText), ["Arrived after deadline"])
+        XCTAssertEqual(model.store.records.map(\.translatedText), ["稍晚到达"])
+        withExtendedLifetime(savedObserver) {}
     }
 
     func testSilenceDoesNotTranslateOrEraseExistingTypedDraft() async {
@@ -3516,6 +3593,159 @@ final class TranslationLifecycleTests: XCTestCase {
         XCTAssertTrue(store.records.isEmpty, "Cancelled result was saved", file: file, line: line)
         withExtendedLifetime(observation) {}
     }
+
+    @available(iOS 18, *)
+    func testFreshInstallNilServiceKeepsRetryRecoveryAfterAdjustingDeviceLanguage() throws {
+        let name = "MuralTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        let store = TranslationStore(defaults: defaults, historyDirectory: makeHistoryDirectory())
+        let model = TranslationViewModel(store: store, api: SuspendedTranslationAPI { XCTFail("No external call") }, credentialService: name)
+        model.updateScenePhase(.active)
+        XCTAssertNil(model.configuration.service)
+        XCTAssertTrue(model.usesSystemTranslation)
+        model.updateConfiguration { $0.sourceLanguage = "自动识别"; $0.targetLanguage = "中文" }
+        model.sourceText = "OK"
+        model.translateNow()
+        let request = try XCTUnwrap(model.deviceRequest)
+        model.finishDeviceRequest(request, result: .failure(TranslationError.unableToIdentifyLanguage))
+        XCTAssertEqual(model.turnRecovery, .chooseSourceLanguage)
+        model.updateConfiguration { $0.selectSourceLanguage("英语") }
+        XCTAssertNil(model.configuration.service)
+        XCTAssertEqual(model.turnRecovery, .retryTranslation)
+        XCTAssertEqual(model.sourceText, "OK")
+    }
+
+    @available(iOS 18, *)
+    func testPreservedDirectionReverseTurnKeepsMainLanguagePairOnSuccessAndAlignsOnFailure() async throws {
+        let capture = ScriptedSpeechCapture()
+        let model = makeModel(api: SuspendedTranslationAPI { XCTFail("No external call") }, recognizer: capture)
+        model.updateConfiguration {
+            $0.service = .system
+            $0.sourceLanguage = "中文"
+            $0.targetLanguage = "英语"
+        }
+        let reverse = try XCTUnwrap(ReplyDirection(sourceTitle: "英语", targetTitle: "中文"))
+
+        let firstStarted = expectation(description: "First preserved reverse capture started")
+        capture.onStart = { firstStarted.fulfill() }
+        model.performRecordingControl(model.recordingControl, reply: reverse, preservesDirection: true)
+        await fulfillment(of: [firstStarted], timeout: 2)
+        capture.receive?(.partial("Two tickets"))
+        XCTAssertEqual(model.configuration.sourceLanguage, "中文")
+        XCTAssertEqual(model.configuration.targetLanguage, "英语")
+        XCTAssertEqual(model.activeDraftLanguages.source, "英语")
+        XCTAssertEqual(model.activeDraftLanguages.target, "中文")
+
+        capture.receive?(.final("Two tickets, please."))
+        let request = try XCTUnwrap(model.deviceRequest)
+        XCTAssertEqual(request.pair.source?.languageCode?.identifier, "en")
+        XCTAssertEqual(request.pair.target.languageCode?.identifier, "zh")
+        XCTAssertEqual(model.activeDraftLanguages.source, "英语")
+        XCTAssertEqual(model.activeDraftLanguages.target, "中文")
+        model.finishDeviceRequest(request, result: .success(.init("请给我两张票。")))
+
+        let turn = try XCTUnwrap(model.turns.last)
+        XCTAssertEqual(turn.sourceLanguage, "英语")
+        XCTAssertEqual(turn.targetLanguage, "中文")
+        XCTAssertEqual(model.configuration.sourceLanguage, "中文")
+        XCTAssertEqual(model.configuration.targetLanguage, "英语")
+
+        let secondStarted = expectation(description: "Second preserved reverse capture started")
+        capture.onStart = { secondStarted.fulfill() }
+        model.performRecordingControl(model.recordingControl, reply: reverse, preservesDirection: true)
+        await fulfillment(of: [secondStarted], timeout: 2)
+        capture.receive?(.final("One more"))
+        let failed = try XCTUnwrap(model.deviceRequest)
+        model.finishDeviceRequest(failed, result: .failure(CocoaError(.userCancelled)))
+        XCTAssertEqual(model.turnRecovery, .retryTranslation)
+        XCTAssertEqual(model.configuration.sourceLanguage, "英语")
+        XCTAssertEqual(model.configuration.targetLanguage, "中文")
+    }
+
+    @available(iOS 18, *)
+    func testAutoFinishOnPauseEndsInputAfterQuietIntervalWhenEnabled() async throws {
+        let name = "MuralTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        let capture = ScriptedSpeechCapture()
+        let store = TranslationStore(defaults: defaults, historyDirectory: makeHistoryDirectory())
+        let model = TranslationViewModel(store: store, api: SuspendedTranslationAPI { XCTFail("No external call") }, recognizer: capture, credentialService: name, pauseEndTimeout: .milliseconds(40))
+        defer { model.suspend() }
+        model.updateScenePhase(.active)
+        model.updateConfiguration { $0.service = .system; $0.sourceLanguage = "英语"; $0.targetLanguage = "中文" }
+        model.updateSpeechPreferences { $0.autoFinishOnPause = true }
+
+        let started = expectation(description: "Capture started for auto-pause test")
+        capture.onStart = { started.fulfill() }
+        model.toggleListening()
+        await fulfillment(of: [started], timeout: 2)
+
+        let finishing = expectation(description: "Pause timer automatically ends input")
+        let observer = model.$speechPhase.dropFirst().first(where: { $0 == .finishing }).sink { _ in finishing.fulfill() }
+        capture.receive?(.partial("Two tickets, please."))
+        await fulfillment(of: [finishing], timeout: 2)
+        XCTAssertEqual(capture.endedInputs, 1)
+        withExtendedLifetime(observer) {}
+    }
+
+    func testConversationContextSendsRecentTurnsOnlyWhenEnabled() async throws {
+        let firstRequest = expectation(description: "First turn requested")
+        let secondRequest = expectation(description: "Second turn requested with context")
+        let api = SuspendedTranslationAPI { firstRequest.fulfill() }
+        let model = makeModel(api: api)
+
+        model.sourceText = "Where is the exit?"
+        model.translateNow()
+        await fulfillment(of: [firstRequest], timeout: 2)
+        XCTAssertEqual(api.receivedContexts.last, [])
+        let firstDone = expectation(description: "First turn completed")
+        let firstObserver = model.$turns.first(where: { $0.count == 1 }).sink { _ in firstDone.fulfill() }
+        api.finish("出口在哪里？")
+        await fulfillment(of: [firstDone], timeout: 2)
+        firstObserver.cancel()
+
+        try model.configureProvider(baseURL: model.configuration.baseURL, model: model.configuration.model,
+                                    key: nil, usesModelDefaultTemperature: model.configuration.usesModelDefaultTemperature == true,
+                                    usesConversationContext: true)
+        api.onRequest = { secondRequest.fulfill() }
+        model.sourceText = "Is it far?"
+        model.translateNow()
+        await fulfillment(of: [secondRequest], timeout: 2)
+        XCTAssertEqual(api.receivedContexts.last, [TranslationContextTurn(sourceText: "Where is the exit?", translatedText: "出口在哪里？")])
+        model.suspend()
+        api.finish("远吗？")
+    }
+
+    func testCopyConversationFormatsTurnsWithLocalExpiringScope() async throws {
+        let request = expectation(description: "Turn requested")
+        let api = SuspendedTranslationAPI { request.fulfill() }
+        let model = makeModel(api: api)
+        XCTAssertFalse(model.copyConversation { _, _ in XCTFail("Empty conversation must not write to clipboard") })
+
+        model.updateConfiguration { $0.sourceLanguage = "英语"; $0.targetLanguage = "中文" }
+        model.sourceText = "Two tickets"
+        model.translateNow()
+        await fulfillment(of: [request], timeout: 2)
+        let saved = expectation(description: "Turn completed")
+        let observer = model.$turns.first(where: { !$0.isEmpty }).sink { _ in saved.fulfill() }
+        api.finish("两张票")
+        await fulfillment(of: [saved], timeout: 2)
+        observer.cancel()
+
+        let now = Date.now
+        var writtenText: String?
+        var writtenOptions: [UIPasteboard.OptionsKey: Any] = [:]
+        let copied = model.copyConversation(now: now) { items, options in
+            writtenText = items.first?[UTType.utf8PlainText.identifier] as? String
+            writtenOptions = options
+        }
+        XCTAssertTrue(copied)
+        XCTAssertEqual(writtenText, "[英语 → 中文]\n原文：Two tickets\n译文：两张票")
+        XCTAssertEqual(writtenOptions[.localOnly] as? Bool, true)
+        XCTAssertEqual(writtenOptions[.expirationDate] as? Date, now.addingTimeInterval(600))
+        XCTAssertEqual(model.noticeMessage, TranslationViewModel.copiedNotice)
+    }
 }
 
 @MainActor
@@ -3560,6 +3790,7 @@ private final class SuspendedTranslationAPI: TranslationAPIProviding {
     private var pendingRequests: [CheckedContinuation<String, Error>] = []
     private(set) var configuration: TranslationConfiguration?
     private(set) var requestedTexts: [String] = []
+    private(set) var receivedContexts: [[TranslationContextTurn]] = []
     private(set) var catalogKeys: [String] = []
     var catalogResponse: () async -> [String] = { ["fixture"] }
     private(set) var apiKey: String?
@@ -3570,6 +3801,11 @@ private final class SuspendedTranslationAPI: TranslationAPIProviding {
     func fetchModels(configuration: TranslationConfiguration, apiKey: String) async throws -> [String] {
         catalogKeys.append(apiKey)
         return await catalogResponse()
+    }
+
+    func translate(text: String, configuration: TranslationConfiguration, apiKey: String?, context: [TranslationContextTurn], onPartial: TranslationPartialHandler?) async throws -> String {
+        receivedContexts.append(context)
+        return try await translate(text: text, configuration: configuration, apiKey: apiKey, onPartial: onPartial)
     }
 
     func translate(text: String, configuration: TranslationConfiguration, apiKey: String?, onPartial: TranslationPartialHandler?) async throws -> String {

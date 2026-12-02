@@ -1,5 +1,6 @@
 @preconcurrency import AVFoundation
 import Foundation
+import MuralCore
 import os
 @preconcurrency import Speech
 
@@ -69,6 +70,25 @@ enum SpeechCaptureEvent: Equatable, Sendable {
     }
 }
 
+extension SpokenTranscript {
+    /// Rewrites recognizer text so partial, final and interrupted events carry the whole turn,
+    /// even when the recognizer restarted its transcript after a pause.
+    mutating func assemble(_ event: SpeechCaptureEvent) -> SpeechCaptureEvent {
+        switch event {
+        case .audioReady: event
+        case .partial(let text): .partial(update(text))
+        case .final(let text): .final(update(text))
+        case .interrupted(let text): .interrupted(lastTranscript: text.map { update($0) })
+        }
+    }
+}
+
+@MainActor
+private final class SpokenTranscriptRelay {
+    private var transcript = SpokenTranscript()
+    func assemble(_ event: SpeechCaptureEvent) -> SpeechCaptureEvent { transcript.assemble(event) }
+}
+
 struct SpeechFinalizationWindow {
     private let quietPeriod: Duration
     private let limit: ContinuousClock.Instant
@@ -114,6 +134,7 @@ struct CaptureInputRoute {
 protocol SpeechCapturing: AnyObject {
     var permissionStep: SpeechPermissionStep { get }
     var inputRoute: CaptureInputRoute { get }
+    var onAudioLevel: (@MainActor @Sendable (Double) -> Void)? { get set }
     func requestAccess() async -> SpeechPermissionIssue?
     func start(locale: Locale, onDeviceOnly: Bool, receive: @escaping @MainActor @Sendable (SpeechCaptureEvent) -> Void) throws -> Set<String>
     func endInput()
@@ -121,8 +142,16 @@ protocol SpeechCapturing: AnyObject {
     func discardCaptureAfterMediaReset()
 }
 
+extension SpeechCapturing {
+    var onAudioLevel: (@MainActor @Sendable (Double) -> Void)? {
+        get { nil }
+        set {}
+    }
+}
+
 @MainActor
 final class SpeechRecognizer: SpeechCapturing {
+    var onAudioLevel: (@MainActor @Sendable (Double) -> Void)?
     private var audioEngine: AVAudioEngine?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
@@ -180,7 +209,7 @@ final class SpeechRecognizer: SpeechCapturing {
             try session.setActive(true)
             ownsAudioSession = true
             let initialInputs = inputRoute.portIDs
-            let engine = audioEngine ?? AVAudioEngine()
+            let engine = AVAudioEngine()
             audioEngine = engine
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
@@ -190,12 +219,16 @@ final class SpeechRecognizer: SpeechCapturing {
             let audioRequest = SFSpeechAudioBufferRecognitionRequest()
             audioRequest.shouldReportPartialResults = true
             audioRequest.requiresOnDeviceRecognition = onDeviceOnly
+            audioRequest.addsPunctuation = true
+            audioRequest.taskHint = .dictation
             request = audioRequest
-            input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.audioTap(for: audioRequest, receive: receive))
+            let levelHandler = onAudioLevel
+            input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.audioTap(for: audioRequest, onLevel: levelHandler, receive: receive))
             tapInstalled = true
             engine.prepare()
             try engine.start()
-            task = recognizer.recognitionTask(with: audioRequest, resultHandler: Self.resultHandler(receive))
+            let relay = SpokenTranscriptRelay()
+            task = recognizer.recognitionTask(with: audioRequest, resultHandler: Self.resultHandler { event in receive(relay.assemble(event)) })
             return initialInputs
         } catch {
             cancel()
@@ -206,10 +239,14 @@ final class SpeechRecognizer: SpeechCapturing {
     func endInput() {
         if let audioEngine, audioEngine.isRunning { audioEngine.stop() }
         if tapInstalled { audioEngine?.inputNode.removeTap(onBus: 0); tapInstalled = false }
+        audioEngine?.reset()
+        audioEngine = nil
         request?.endAudio()
         request = nil
         if ownsAudioSession {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            let session = AVAudioSession.sharedInstance()
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            try? session.setCategory(.soloAmbient, mode: .default, options: [])
             ownsAudioSession = false
         }
     }
@@ -229,18 +266,57 @@ final class SpeechRecognizer: SpeechCapturing {
         task = nil
     }
 
-    nonisolated static func audioTap(for request: SFSpeechAudioBufferRecognitionRequest, receive: @escaping @MainActor @Sendable (SpeechCaptureEvent) -> Void) -> AVAudioNodeTapBlock {
-        let signalled = OSAllocatedUnfairLock(initialState: false)
+    nonisolated static func audioTap(
+        for request: SFSpeechAudioBufferRecognitionRequest,
+        receive: @escaping @MainActor @Sendable (SpeechCaptureEvent) -> Void
+    ) -> AVAudioNodeTapBlock {
+        audioTap(for: request, onLevel: nil, receive: receive)
+    }
+
+    nonisolated static func audioTap(
+        for request: SFSpeechAudioBufferRecognitionRequest,
+        onLevel: (@MainActor @Sendable (Double) -> Void)?,
+        receive: @escaping @MainActor @Sendable (SpeechCaptureEvent) -> Void
+    ) -> AVAudioNodeTapBlock {
+        struct TapState: Sendable {
+            var signalled = false
+            var lastLevelTime: UInt64 = 0
+        }
+        let state = OSAllocatedUnfairLock(initialState: TapState())
+        let levelIntervalNS: UInt64 = 65_000_000
         return { buffer, _ in
             guard buffer.frameLength > 0 else { return }
             request.append(buffer)
-            let first = signalled.withLockIfAvailable { sent in
-                guard !sent else { return false }
-                sent = true
-                return true
+            let now = DispatchTime.now().uptimeNanoseconds
+            let action: (sendReady: Bool, sendLevel: Bool)? = state.withLockIfAvailable { current in
+                let sendReady = !current.signalled
+                if sendReady { current.signalled = true }
+                let sendLevel = onLevel != nil && (current.lastLevelTime == 0 || now &- current.lastLevelTime >= levelIntervalNS)
+                if sendLevel { current.lastLevelTime = now }
+                return (sendReady, sendLevel)
             }
-            if first == true { DispatchQueue.main.async { receive(.audioReady) } }
+            if action?.sendReady == true { DispatchQueue.main.async { receive(.audioReady) } }
+            if action?.sendLevel == true, let onLevel {
+                let level = Self.normalizedLevel(from: buffer)
+                DispatchQueue.main.async { onLevel(level) }
+            }
         }
+    }
+
+    private nonisolated static func normalizedLevel(from buffer: AVAudioPCMBuffer) -> Double {
+        let frameCount = Int(buffer.frameLength)
+        guard frameCount > 0, let channelData = buffer.floatChannelData else { return 0 }
+        let samples = channelData[0]
+        var sum: Float = 0
+        for index in 0..<frameCount {
+            let sample = samples[index]
+            sum += sample * sample
+        }
+        let rms = sqrtf(sum / Float(frameCount))
+        guard rms.isFinite, rms > 0 else { return 0 }
+        let decibels = 20 * log10f(rms)
+        let normalized = (decibels + 50) / 42
+        return Double(min(1, max(0, normalized)))
     }
 
     private nonisolated static func resultHandler(_ receive: @escaping @MainActor @Sendable (SpeechCaptureEvent) -> Void) -> @Sendable (SFSpeechRecognitionResult?, Error?) -> Void {

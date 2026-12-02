@@ -398,4 +398,53 @@ final class TranslationConfigurationTests: XCTestCase {
 
         XCTAssertEqual(decoded, original)
     }
+
+    func testAutoFinishOnPauseDefaultsOffAndRoundTripsWithoutBreakingLegacyDefaults() throws {
+        var preferences = SpeechPreferences()
+        XCTAssertFalse(preferences.autoFinishOnPause)
+        preferences.autoFinishOnPause = true
+        let encoded = try JSONEncoder().encode(preferences)
+        var decoded = try JSONDecoder().decode(SpeechPreferences.self, from: encoded)
+        XCTAssertTrue(decoded.autoFinishOnPause)
+        decoded.autoFinishOnPause = false
+        XCTAssertEqual(decoded, SpeechPreferences())
+    }
+
+    func testConversationContextIncludesOnlyLatestThreeNonEmptyTurnsAndDraftTracksToggle() throws {
+        let turns = [
+            TranslationContextTurn(sourceText: "First question", translatedText: "第一个问题"),
+            TranslationContextTurn(sourceText: "Second question", translatedText: "第二个问题"),
+            TranslationContextTurn(sourceText: "Third question", translatedText: "第三个问题"),
+            TranslationContextTurn(sourceText: "Fourth question", translatedText: "第四个问题")
+        ]
+        var config = TranslationConfiguration(sourceLanguage: "英语", targetLanguage: "中文", service: .custom)
+        config.approvedEndpoint = config.endpointURL?.absoluteString
+        let body = TranslationPrompts.chatCompletionBody(text: "Two of them", configuration: config, stream: false, context: turns)
+        let messages = try XCTUnwrap(body["messages"] as? [[String: String]])
+        let systemPrompt = try XCTUnwrap(messages.first?["content"])
+        XCTAssertFalse(systemPrompt.contains("First question"))
+        XCTAssertTrue(systemPrompt.contains("Second question"))
+        XCTAssertTrue(systemPrompt.contains("第四个问题"))
+
+        var draft = ProviderSettingsDraft(config)
+        XCTAssertFalse(draft.usesConversationContext)
+        XCTAssertFalse(draft.hasChanges(from: config))
+        draft.usesConversationContext = true
+        XCTAssertTrue(draft.hasChanges(from: config))
+        XCTAssertEqual(draft.saveAction(from: config, hasBoundKey: true), .update)
+    }
+
+    func testProviderSpeechModeRoundTripsAndClearsOnLegacyProxyMigration() throws {
+        var config = TranslationConfiguration(baseURL: "https://api.example.com/v1", model: "fixture", service: .custom)
+        config.approvedEndpoint = config.endpointURL?.absoluteString
+        config.providerSpeechMode = .live
+        let decoded = try JSONDecoder().decode(TranslationConfiguration.self, from: JSONEncoder().encode(config))
+        XCTAssertEqual(decoded.providerSpeechMode, .live)
+
+        var legacy = TranslationConfiguration(baseURL: "https://mural-translation-proxy.workers.dev/v1", service: .custom)
+        legacy.providerSpeechMode = .finalOnly
+        let migrated = legacy.migratingLegacyProxy
+        XCTAssertNil(migrated.providerSpeechMode)
+        XCTAssertNil(migrated.approvedEndpoint)
+    }
 }
