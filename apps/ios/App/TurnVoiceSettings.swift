@@ -364,14 +364,20 @@ struct TurnVoiceSettings: View {
                 }
                 .padding(.vertical, 2)
             }
-            TextField("TTS 模型名称（如 tts-1）", text: providerModelBinding)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("provider-tts-model")
-            TextField("音色名称（可自定义中转站音色）", text: providerVoiceBinding)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("provider-tts-voice")
+            LabeledContent("TTS 模型") {
+                TextField("如 tts-1", text: providerModelBinding)
+                    .multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("provider-tts-model")
+            }
+            LabeledContent("音色名称") {
+                TextField("如 nova 或自定义音色", text: providerVoiceBinding)
+                    .multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("provider-tts-voice")
+            }
             auditionButton(
                 id: "provider-current",
                 subtitle: "用「\(ProviderSpeechVoice.displayName(for: model.speechPreferences.providerVoice))」朗读一句\(language.title)示例",

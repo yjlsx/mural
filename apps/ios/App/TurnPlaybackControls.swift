@@ -74,8 +74,11 @@ struct TurnPlaybackButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: playing ? "stop.fill" : "speaker.wave.2.fill")
-                .foregroundStyle(playing ? MuralColor.orange : MuralColor.ink)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(playing ? MuralColor.actionText : MuralColor.orange)
                 .muralSymbolSwap(playing)
+                .frame(width: 34, height: 34)
+                .background(playing ? MuralColor.orange : MuralColor.orange.opacity(0.12), in: Circle())
                 .muralIconTarget()
         }
         .buttonStyle(.borderless)

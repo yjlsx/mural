@@ -309,11 +309,25 @@ struct TurnPresentationView: View {
 
     @ViewBuilder private var playbackButtons: some View {
         let playing = model.speakingTurnID == turn.id
+        let loading = playing && model.isSynthesizingSpeech
         let reader = language ?? .zh
         Button { model.toggleSpeech(turn) } label: {
-            Label(playing ? reader.presentationActions.stop : reader.presentationActions.listen, systemImage: playing ? "stop.fill" : "speaker.wave.2.fill")
-                .fontWeight(.medium)
-                .frame(maxWidth: .infinity, minHeight: 44)
+            Group {
+                if loading {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(MuralColor.orange)
+                            .accessibilityHidden(true)
+                        Text(reader.presentationActions.stop)
+                            .fontWeight(.medium)
+                    }
+                } else {
+                    Label(playing ? reader.presentationActions.stop : reader.presentationActions.listen, systemImage: playing ? "stop.fill" : "speaker.wave.2.fill")
+                        .fontWeight(.medium)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.bordered)
         .tint(playing ? MuralColor.orange : MuralColor.ink)

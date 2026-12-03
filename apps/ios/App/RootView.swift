@@ -44,6 +44,42 @@ struct RootView<TranslationJob: View>: View {
                                     .foregroundStyle(model.speechPreferences.autoSpeak ? MuralColor.orange : MuralColor.secondary)
                                     .muralSymbolSwap(model.speechPreferences.autoSpeak)
                             }
+                            .contextMenu {
+                                Button {
+                                    model.updateSpeechPreferences { $0.autoSpeak.toggle() }
+                                } label: {
+                                    Label(model.speechPreferences.autoSpeak ? "关闭自动朗读" : "开启自动朗读",
+                                          systemImage: model.speechPreferences.autoSpeak ? "speaker.slash" : "speaker.wave.2.fill")
+                                }
+                                if model.canUseProviderSpeech {
+                                    Section("朗读方式") {
+                                        ForEach(SpeechEngine.allCases, id: \.self) { engine in
+                                            Button {
+                                                model.updateSpeechPreferences { $0.engine = engine }
+                                            } label: {
+                                                if model.speechPreferences.engine == engine {
+                                                    Label(engine.title, systemImage: "checkmark")
+                                                } else {
+                                                    Text(engine.title)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                Section("语速") {
+                                    ForEach(SpeechRate.allCases, id: \.self) { rate in
+                                        Button {
+                                            model.updateSpeechPreferences { $0.rate = rate }
+                                        } label: {
+                                            if model.speechPreferences.rate == rate {
+                                                Label(rate.title, systemImage: "checkmark")
+                                            } else {
+                                                Text(rate.title)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             .accessibilityLabel("自动朗读译文")
                             .accessibilityValue(model.speechPreferences.autoSpeak ? "已开启" : "已关闭")
                             .accessibilityIdentifier("quick-auto-speak")
@@ -137,8 +173,8 @@ struct TranslationView: View {
             return ("先设置翻译接口", "slider.horizontal.3", "先点「设置翻译接口」确认接收地址，也可以先用键盘写下草稿。")
         }
         if model.microphoneMatchesTarget { return ("先调整语音方向", "arrow.left.arrow.right", "麦克风和目标语言都是\(model.configuration.targetLanguage)。点「调整语音方向」选择要说或要译成的语言；也可以点键盘打字。") }
-        if model.microphoneLocale == nil { return ("先选择收音语言", "globe", "点「选择收音语言」告诉麦克风要听哪种语言，或点键盘打字。") }
-        return ("开始第一段", "mic", "点「说话」开始第一段。说完后，点这段右下角的喇叭听译文。不方便开口时，点键盘。")
+        if model.microphoneLocale == nil { return ("先选择收音语言", "globe", "点「选择收音语言」告诉麦克风要听哪种语言，或点左下角输入文字。") }
+        return ("随时开始翻译", "waveform", "点下方语言按钮直接开口，说完后点卡片右下角喇叭听译文；不方便说话时，点左下角笔形按钮输入。")
     }
     private var hasTimelineActivity: Bool {
         !model.turns.isEmpty || model.speechPhase != .idle || model.isTranslating || model.turnRecovery != nil ||
@@ -565,8 +601,8 @@ struct TranslationView: View {
                             showingTextInput = true
                         }
                     } label: {
-                        Image(systemName: showingTextInput ? "keyboard.chevron.compact.down" : "keyboard")
-                            .font(.body.weight(.medium))
+                        Image(systemName: showingTextInput ? "chevron.down" : "pencil.line")
+                            .font(.body.weight(.semibold))
                             .foregroundStyle(showingTextInput ? MuralColor.orange : MuralColor.ink)
                             .muralSymbolSwap(showingTextInput)
                             .muralIconTarget()
@@ -605,12 +641,12 @@ struct TranslationView: View {
                         Button {
                             requestRecording(reply: reverse, preservesDirection: true)
                         } label: {
-                            Label("对方说 · \(reverse.source.title)", systemImage: "person.wave.2")
+                            Label(reverse.source.title, systemImage: "mic.fill")
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.8)
+                                .minimumScaleFactor(0.85)
                         }
                         .buttonStyle(MuralActionButtonStyle(emphasis: .quiet))
-                        .accessibilityLabel("对方说 · \(reverse.source.title)")
+                        .accessibilityLabel("用\(reverse.source.title)说话")
                         .accessibilityHint("开始听\(reverse.source.title)，译成\(reverse.target.title)")
                         .accessibilityIdentifier("reverse-listen-button")
                     }
@@ -622,8 +658,11 @@ struct TranslationView: View {
                     Label(mode, systemImage: "chevron.up.chevron.down")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(MuralColor.secondary)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(MuralColor.paper.opacity(0.8), in: Capsule())
+                        .overlay(Capsule().strokeBorder(MuralColor.secondary.opacity(0.14), lineWidth: 0.75))
+                        .frame(minHeight: 36)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1239,7 +1278,9 @@ struct TranslationView: View {
             if case .start = control { requestRecording(using: control) }
             else { model.performRecordingControl(control) }
         } label: {
-            Label(microphoneTitle, systemImage: symbol)
+            Label(microphoneDisplayTitle, systemImage: symbol)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
         }
         .buttonStyle(MuralActionButtonStyle(emphasis: emphasis))
         .accessibilityLabel(microphoneTitle).accessibilityHint(microphoneHint)
@@ -1342,6 +1383,16 @@ struct TranslationView: View {
 
     private var replyControls: (cancel: String, finish: String, finishing: String, cancelWait: String) {
         (model.captureReply?.source ?? .zh).recordingActions
+    }
+
+    private var microphoneDisplayTitle: String {
+        switch model.speechPhase {
+        case .idle:
+            if model.microphoneMatchesTarget { return "调整语音方向" }
+            return model.microphoneLocale.map { ConversationLanguage.displayName(for: $0) } ?? "选择收音语言"
+        default:
+            return microphoneTitle
+        }
     }
 
     private var microphoneTitle: String {
@@ -1738,7 +1789,8 @@ private struct TurnCardRow: View, Equatable {
 
     var body: some View {
         let cardFill = isReverse ? MuralColor.butter : MuralColor.paper
-        let cardBorder = isReverse ? MuralColor.orange.opacity(0.22) : MuralColor.secondary.opacity(0.14)
+        let cardBorder = playing ? MuralColor.orange.opacity(0.6) : (isReverse ? MuralColor.orange.opacity(0.22) : MuralColor.secondary.opacity(0.14))
+        let cardBorderWidth: CGFloat = playing ? 1.25 : 0.75
         let source = turn.effectiveSourceLanguage
         let target = turn.targetLanguage
         VStack(alignment: .leading, spacing: 8) {
@@ -1802,7 +1854,7 @@ private struct TurnCardRow: View, Equatable {
             }
             .padding(.bottom, -6)
         }
-        .muralCard(cardFill, border: cardBorder)
+        .muralCard(cardFill, border: cardBorder, borderWidth: cardBorderWidth)
         .contextMenu {
             Button { onCopy(turn.translatedText) } label: { Label("复制本段译文", systemImage: "doc.on.doc") }
             Button { onCopy(turn.sourceText) } label: { Label("复制原文", systemImage: "doc.on.doc.fill") }
