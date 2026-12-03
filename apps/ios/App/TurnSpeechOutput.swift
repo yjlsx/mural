@@ -2,8 +2,8 @@
 import Foundation
 import MuralCore
 
-struct TurnPlaybackIssue: Equatable {
-    enum Reason: Equatable { case checkOutput, interrupted, missingVoice, unavailable }
+struct TurnPlaybackIssue: Equatable, Sendable {
+    enum Reason: Equatable, Sendable { case checkOutput, interrupted, missingVoice, unavailable }
     let turnID: UUID
     let reason: Reason
     let message: String

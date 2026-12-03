@@ -86,13 +86,6 @@ public struct TranslationStreamDecoder: Sendable {
         for key in ["reasoning_content", "reasoning"] {
             if let text = message[key] as? String, TranslationText.hasVisibleText(text) { return true }
         }
-        if let parts = message["content"] as? [[String: Any]] {
-            for part in parts {
-                if let type = (part["type"] as? String)?.lowercased(), type == "thinking" || type == "reasoning" {
-                    return true
-                }
-            }
-        }
         return false
     }
 
@@ -131,10 +124,8 @@ public struct TranslationStreamDecoder: Sendable {
         var text = ""
         for part in parts {
             if let type = part["type"] {
-                let kind = (type as? String)?.lowercased()
-                if kind == "refusal" { throw Failure.refused }
-                if kind == "thinking" || kind == "reasoning" { continue }
-                guard kind == "text" || kind == "output_text" else { throw Failure.malformed }
+                if type as? String == "refusal" { throw Failure.refused }
+                guard type as? String == "text" || type as? String == "output_text" else { throw Failure.malformed }
             }
             guard let value = part["text"] as? String else { throw Failure.malformed }
             text += value

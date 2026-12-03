@@ -42,7 +42,7 @@ enum HistoryIssue: Equatable {
     }
 }
 
-enum TurnHistoryIssue: Equatable {
+enum TurnHistoryIssue: Equatable, Sendable {
     case unreadable, writeFailed, outsideRetention, fullOfFavorites, pendingFavorites
 
     var message: String {
@@ -56,7 +56,7 @@ enum TurnHistoryIssue: Equatable {
     }
 }
 
-enum TurnHistoryStatus: Equatable {
+enum TurnHistoryStatus: Equatable, Sendable {
     case saved(TranslationRecord), sessionOnly, unconfirmed, notSaved(TurnHistoryIssue)
 }
 
@@ -73,7 +73,7 @@ enum HistoryEraseScope: Equatable {
     }
 }
 
-enum HistoryRowEdit: Equatable {
+enum HistoryRowEdit: Equatable, Sendable {
     case setFavorite(Bool), delete
 
     var failureMessage: String {

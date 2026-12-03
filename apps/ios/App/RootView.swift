@@ -1769,7 +1769,7 @@ private struct TurnCardRow: View, Equatable {
     let onPresent: () -> Void
     let onToggleSpeech: () -> Void
 
-    static func == (lhs: Self, rhs: Self) -> Bool {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.turn == rhs.turn &&
         lhs.playing == rhs.playing &&
         lhs.isReverse == rhs.isReverse &&
