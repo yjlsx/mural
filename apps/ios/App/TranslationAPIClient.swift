@@ -418,9 +418,6 @@ private actor TranslationHTTPTransport {
         }
         let utf8BOM: [UInt8] = [0xEF, 0xBB, 0xBF]
         var decoder = TranslationStreamDecoder(stripsReasoningPreamble: stripsReasoningPreamble)
-        var lastPublishAt: ContinuousClock.Instant?
-        var pendingPartial: String?
-        let publishInterval = Duration.milliseconds(30)
         var byteCount = 0
         do {
             for try await byte in bytes {
@@ -438,14 +435,7 @@ private actor TranslationHTTPTransport {
                     } else if isJSON == false {
                         for buffered in data {
                             if let update = try decoder.consume(byte: buffered), let onPartial {
-                                let tick = now()
-                                if lastPublishAt == nil || tick >= lastPublishAt!.advanced(by: publishInterval) {
-                                    lastPublishAt = tick
-                                    pendingPartial = nil
-                                    try await Self.publish(update, to: onPartial)
-                                } else {
-                                    pendingPartial = update
-                                }
+                                try await Self.publish(update, to: onPartial)
                             }
                         }
                         data.removeAll(keepingCapacity: false)
@@ -455,20 +445,10 @@ private actor TranslationHTTPTransport {
                     data.append(byte)
                 } else {
                     if let update = try decoder.consume(byte: byte), let onPartial {
-                        let tick = now()
-                        if lastPublishAt == nil || tick >= lastPublishAt!.advanced(by: publishInterval) {
-                            lastPublishAt = tick
-                            pendingPartial = nil
-                            try await Self.publish(update, to: onPartial)
-                        } else {
-                            pendingPartial = update
-                        }
+                        try await Self.publish(update, to: onPartial)
                     }
                 }
                 if decoder.isTerminal { break }
-            }
-            if !decoder.isTerminal, let pendingPartial, let onPartial {
-                try await Self.publish(pendingPartial, to: onPartial)
             }
             try Task.checkCancellation()
             if isJSON == true {

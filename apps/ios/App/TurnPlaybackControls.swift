@@ -13,6 +13,7 @@ extension TranslationRecord {
 struct CurrentPlaybackControl: View {
     let turn: TranslationRecord
     let slowly: Bool
+    var loading: Bool = false
     let stop: (UUID) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -22,13 +23,21 @@ struct CurrentPlaybackControl: View {
         let animated = !reduceMotion && MotionPolicy.allowsRepeatingEffects
         Button { stop(turn.id) } label: {
             HStack(spacing: 12) {
-                Image(systemName: "waveform")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(MuralColor.orange)
-                    .symbolEffect(.variableColor.iterative, isActive: animated)
-                    .accessibilityHidden(true)
+                if loading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(MuralColor.orange)
+                        .frame(width: 20, height: 20)
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: "waveform")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(MuralColor.orange)
+                        .symbolEffect(.variableColor.iterative, isActive: animated)
+                        .accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(slowly ? "慢速朗读 · \(turn.targetLanguage)" : "正在朗读 · \(turn.targetLanguage)")
+                    Text(loading ? "正在合成语音 · \(turn.targetLanguage)" : (slowly ? "慢速朗读 · \(turn.targetLanguage)" : "正在朗读 · \(turn.targetLanguage)"))
                         .font(.caption.weight(.medium))
                         .foregroundStyle(MuralColor.secondary)
                     Text(verbatim: excerpt)
@@ -36,7 +45,7 @@ struct CurrentPlaybackControl: View {
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Label("停止", systemImage: "stop.fill")
+                Label(loading ? "取消" : "停止", systemImage: loading ? "xmark" : "stop.fill")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(MuralColor.orange)
                     .fixedSize()
@@ -50,7 +59,7 @@ struct CurrentPlaybackControl: View {
         .buttonStyle(.plain)
         .background(MuralColor.paper)
         .overlay(alignment: .top) { Divider().opacity(0.6) }
-        .accessibilityLabel("停止当前朗读")
+        .accessibilityLabel(loading ? "取消语音合成" : "停止当前朗读")
         .accessibilityValue(Text(verbatim: (slowly ? "慢速，" : "") + "\(turn.targetLanguage)，\(excerpt)"))
         .accessibilityIdentifier("stop-current-playback")
     }

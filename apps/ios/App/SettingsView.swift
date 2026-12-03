@@ -99,7 +99,7 @@ struct SettingsView: View {
                     } label: {
                         LabeledContent(
                             "按语言选择声音",
-                            value: model.speechPreferences.engine == .provider
+                            value: model.speechPreferences.engine == .provider && !model.usesSystemTranslation
                                 ? "AI · \(ProviderSpeechVoice.displayName(for: model.speechPreferences.providerVoice))"
                                 : "本机 · \(model.speechPreferences.pitch.title)"
                         )
@@ -356,7 +356,7 @@ struct SettingsView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(MuralColor.secondary)
                 ForEach(Self.providerPresets) { preset in
-                    let active = draft.address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == preset.baseURL.lowercased()
+                    let active = draft.address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/")) == preset.baseURL.lowercased()
                     Button { applyPreset(preset) } label: {
                         HStack(spacing: 4) {
                             if active {

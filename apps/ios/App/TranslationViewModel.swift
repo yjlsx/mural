@@ -126,6 +126,7 @@ final class TranslationViewModel: ObservableObject {
         (!sourceWasCompleted || turnRecovery != nil) && !input.content.isEmpty
     }
     @Published private(set) var speakingTurn: TranslationRecord?
+    @Published private(set) var isSynthesizingSpeech = false
     var speakingTurnID: UUID? { speakingTurn?.id }
     var isSlowReplay: Bool { activeSpeech?.slowReplay == true || activeProviderSpeech?.slowReplay == true }
     @Published private(set) var playbackIssue: TurnPlaybackIssue? {
@@ -208,10 +209,10 @@ final class TranslationViewModel: ObservableObject {
     var deliveryDescription: String {
         if usesSystemTranslation { return "本机翻译与语音识别 · 首次使用可能需要下载语言包" }
         if keychainUnavailable { return "钥匙串暂不可读 · 新输入不会发往接口" }
-        guard !needsProviderSetup, let host = configuration.normalizedBaseURL?.host else {
+        guard !needsProviderSetup, configuration.normalizedBaseURL?.host != nil else {
             return "尚未授权外部接口 · 输入内容不会发送"
         }
-        return "原文发送至 \(host) · 语音识别音频可能由 Apple 处理"
+        return "自选接口已就绪"
     }
 
     let store: TranslationStore
@@ -403,6 +404,9 @@ final class TranslationViewModel: ObservableObject {
             guard endpoint == configuration.endpointURL, readApprovedProviderKey() != nil else {
                 throw TranslationAPIError(message: credentialFeedback("更换接口地址时，请重新输入 API Key 并确认接收地址。"))
             }
+        }
+        if endpoint != configuration.endpointURL || (key?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) {
+            api.clearSpeechCache()
         }
         suspend()
         next.approvedEndpoint = endpoint.absoluteString
@@ -1149,6 +1153,7 @@ final class TranslationViewModel: ObservableObject {
         guard hadSystem || hadProvider else { return }
         activeSpeech = nil
         activeProviderSpeech = nil
+        isSynthesizingSpeech = false
         providerSpeechTask?.cancel()
         providerSpeechTask = nil
         speakingTurn = nil
@@ -1298,6 +1303,7 @@ final class TranslationViewModel: ObservableObject {
         let token = UUID()
         let snapshotConfiguration = configuration
         activeProviderSpeech = (token, route, slowly)
+        isSynthesizingSpeech = true
         speakingTurn = turn
         providerSpeechTask = Task { [weak self, api] in
             do {
@@ -1311,17 +1317,22 @@ final class TranslationViewModel: ObservableObject {
                 )
                 guard let self, !Task.isCancelled, self.activeProviderSpeech?.token == token, self.scenePhase == .active else { return }
                 self.providerSpeechTask = nil
+                self.isSynthesizingSpeech = false
                 try self.providerAudioPlayer.play(data: data, token: token)
             } catch is CancellationError {
                 return
             } catch {
-                guard let self, !Task.isCancelled, self.activeProviderSpeech?.token == token else { return }
+                guard let self, !Task.isCancelled, self.activeProviderSpeech?.token == token, self.scenePhase == .active else { return }
+                let detail = TranslationAPIError.feedback(for: error)
+                let unsupported = detail.contains("404") || detail.contains("405") || detail.contains("未提供") || detail.contains("不是音频")
                 self.endSpeech(stopOutput: true)
                 var fallback = preferences
                 fallback.engine = .system
                 self.speakWithSystem(turn, preferences: fallback, priorRoute: route, pending: nil, expectedRoute: nil, slowly: slowly)
                 if self.playbackIssue == nil {
-                    self.noticeMessage = "当前接口暂不支持 AI 朗读，已改用本机声音朗读。"
+                    self.noticeMessage = unsupported
+                        ? "当前接口暂不支持 AI 朗读，已改用本机声音朗读。"
+                        : "AI 朗读暂时不可用，已改用本机声音朗读。"
                 }
             }
         }

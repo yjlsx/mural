@@ -7,8 +7,10 @@ import MuralCore
 private final class VoiceAuditionPlayer: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     @Published private(set) var isPlaying = false
     @Published private(set) var isLoading = false
+    @Published private(set) var activeID: String?
     @Published private(set) var errorMessage: String?
     private var synthesizer: AVSpeechSynthesizer?
+    private var activeUtteranceID: ObjectIdentifier?
     private var ownsAudioSession = false
     private let providerPlayer = ProviderAudioPlayer()
     private var providerTask: Task<Void, Never>?
@@ -19,16 +21,18 @@ private final class VoiceAuditionPlayer: NSObject, ObservableObject, AVSpeechSyn
         providerPlayer.onEnd = { [weak self] token, _ in
             guard let self, self.activeProviderToken == token else { return }
             self.activeProviderToken = nil
+            self.activeID = nil
             self.isPlaying = false
             self.providerPlayer.releaseAudio()
         }
     }
 
-    func toggleSystem(language: ConversationLanguage, preferences: SpeechPreferences) {
-        if isPlaying || isLoading {
+    func toggleSystem(id: String, language: ConversationLanguage, preferences: SpeechPreferences) {
+        if activeID == id && (isPlaying || isLoading) {
             stop()
             return
         }
+        stop()
         errorMessage = nil
         guard let voice = SpeechVoiceCatalog.voice(for: language.title, preferences: preferences) else {
             errorMessage = TurnSpeechError.missingVoice(language.title).localizedDescription
@@ -53,20 +57,25 @@ private final class VoiceAuditionPlayer: NSObject, ObservableObject, AVSpeechSyn
         utterance.voice = voice
         utterance.rate = Float(preferences.rate.value)
         utterance.pitchMultiplier = Float(preferences.pitch.multiplier)
+        activeUtteranceID = ObjectIdentifier(utterance)
+        activeID = id
         isPlaying = true
         synthesizer?.speak(utterance)
     }
 
     func toggleProvider(
+        id: String,
         language: ConversationLanguage,
         preferences: SpeechPreferences,
         synthesize: @escaping @MainActor (String, SpeechPreferences) async throws -> Data
     ) {
-        if isPlaying || isLoading {
+        if activeID == id && (isPlaying || isLoading) {
             stop()
             return
         }
+        stop()
         errorMessage = nil
+        activeID = id
         isLoading = true
         let token = UUID()
         activeProviderToken = token
@@ -84,6 +93,7 @@ private final class VoiceAuditionPlayer: NSObject, ObservableObject, AVSpeechSyn
                 guard let self, !Task.isCancelled, self.activeProviderToken == token else { return }
                 self.providerTask = nil
                 self.activeProviderToken = nil
+                self.activeID = nil
                 self.isLoading = false
                 self.isPlaying = false
                 self.errorMessage = TranslationAPIError.feedback(for: error)
@@ -95,6 +105,8 @@ private final class VoiceAuditionPlayer: NSObject, ObservableObject, AVSpeechSyn
         providerTask?.cancel()
         providerTask = nil
         activeProviderToken = nil
+        activeUtteranceID = nil
+        activeID = nil
         providerPlayer.stop()
         providerPlayer.releaseAudio()
         synthesizer?.stopSpeaking(at: .immediate)
@@ -110,16 +122,24 @@ private final class VoiceAuditionPlayer: NSObject, ObservableObject, AVSpeechSyn
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        let finishedID = ObjectIdentifier(utterance)
         Task { @MainActor [weak self] in
-            self?.isPlaying = false
-            self?.releaseAudio()
+            guard let self, self.activeUtteranceID == finishedID else { return }
+            self.activeUtteranceID = nil
+            self.activeID = nil
+            self.isPlaying = false
+            self.releaseAudio()
         }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        let cancelledID = ObjectIdentifier(utterance)
         Task { @MainActor [weak self] in
-            self?.isPlaying = false
-            self?.releaseAudio()
+            guard let self, self.activeUtteranceID == cancelledID else { return }
+            self.activeUtteranceID = nil
+            self.activeID = nil
+            self.isPlaying = false
+            self.releaseAudio()
         }
     }
 }
@@ -180,9 +200,30 @@ struct TurnVoiceSettings: View {
             get: { model.speechPreferences.engine },
             set: { next in
                 audition.stop()
+                searchText = ""
                 model.updateSpeechPreferences { $0.engine = next }
             }
         )
+    }
+
+    private var availableProviderModels: [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for item in ProviderSpeechVoice.recommendedModels where seen.insert(item.lowercased()).inserted {
+            result.append(item)
+        }
+        if case .loaded(let names) = model.modelCatalog {
+            let keywords = ["tts", "speech", "kokoro", "cosyvoice", "fish-audio", "fish-speech"]
+            for name in names {
+                let lower = name.lowercased()
+                guard !lower.contains("whisper"), !lower.contains("transcribe"),
+                      keywords.contains(where: { lower.contains($0) }),
+                      seen.insert(lower).inserted else { continue }
+                result.append(name)
+                if result.count >= 12 { break }
+            }
+        }
+        return result
     }
 
     private var pitchBinding: Binding<SpeechPitch> {
@@ -297,7 +338,7 @@ struct TurnVoiceSettings: View {
                     Text("模型")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(MuralColor.secondary)
-                    ForEach(ProviderSpeechVoice.recommendedModels, id: \.self) { modelName in
+                    ForEach(availableProviderModels, id: \.self) { modelName in
                         let active = model.speechPreferences.providerSpeechModel == modelName
                         Button {
                             audition.stop()
@@ -327,11 +368,12 @@ struct TurnVoiceSettings: View {
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("provider-tts-voice")
             auditionButton(
+                id: "provider-current",
                 subtitle: "用「\(ProviderSpeechVoice.displayName(for: model.speechPreferences.providerVoice))」朗读一句\(language.title)示例",
                 enabled: model.canUseProviderSpeech
             ) {
                 model.stopSpeaking()
-                audition.toggleProvider(language: language, preferences: model.speechPreferences) { sample, preferences in
+                audition.toggleProvider(id: "provider-current", language: language, preferences: model.speechPreferences) { sample, preferences in
                     try await model.synthesizeAuditionSpeech(text: sample, preferences: preferences)
                 }
             }
@@ -350,33 +392,64 @@ struct TurnVoiceSettings: View {
             } else {
                 ForEach(matchingPresets) { voice in
                     let selected = model.speechPreferences.providerVoice.caseInsensitiveCompare(voice.id) == .orderedSame
-                    Button {
-                        audition.stop()
-                        customVoiceText = voice.id
-                        model.updateSpeechPreferences { $0.providerVoice = voice.id }
-                    } label: {
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: voice.title)
-                                    .font(.body.weight(selected ? .semibold : .regular))
-                                    .foregroundStyle(MuralColor.ink)
-                                Text(verbatim: voice.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(MuralColor.secondary)
+                    let rowAuditionID = "provider-\(voice.id)"
+                    let rowLoading = audition.activeID == rowAuditionID && audition.isLoading
+                    let rowPlaying = audition.activeID == rowAuditionID && audition.isPlaying
+                    HStack(spacing: 8) {
+                        Button {
+                            audition.stop()
+                            customVoiceText = voice.id
+                            model.updateSpeechPreferences { $0.providerVoice = voice.id }
+                        } label: {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: voice.title)
+                                        .font(.body.weight(selected ? .semibold : .regular))
+                                        .foregroundStyle(MuralColor.ink)
+                                    Text(verbatim: voice.subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(MuralColor.secondary)
+                                }
+                                Spacer(minLength: 4)
+                                if selected {
+                                    Image(systemName: "checkmark")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(MuralColor.orange)
+                                        .accessibilityHidden(true)
+                                }
                             }
-                            Spacer()
-                            if selected {
-                                Image(systemName: "checkmark")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(MuralColor.orange)
-                                    .accessibilityHidden(true)
-                            }
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.vertical, 2)
-                        .contentShape(Rectangle())
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("\(voice.title)，\(voice.subtitle)")
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        if model.canUseProviderSpeech {
+                            Button {
+                                model.stopSpeaking()
+                                var previewPrefs = model.speechPreferences
+                                previewPrefs.providerVoice = voice.id
+                                audition.toggleProvider(id: rowAuditionID, language: language, preferences: previewPrefs) { sample, preferences in
+                                    try await model.synthesizeAuditionSpeech(text: sample, preferences: preferences)
+                                }
+                            } label: {
+                                Group {
+                                    if rowLoading {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                            .tint(MuralColor.orange)
+                                    } else {
+                                        Image(systemName: rowPlaying ? "stop.circle.fill" : "play.circle")
+                                            .font(.title3)
+                                            .foregroundStyle(rowPlaying ? MuralColor.alert : MuralColor.orange)
+                                    }
+                                }
+                                .muralIconTarget()
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(rowPlaying ? "停止试听 \(voice.title)" : "试听 \(voice.title)")
+                        }
                     }
-                    .accessibilityLabel("\(voice.title)，\(voice.subtitle)")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
         } header: { Text("预设 AI 音色（\(ProviderSpeechVoice.presets.count) 种 · 全语种通用）") }
@@ -395,11 +468,12 @@ struct TurnVoiceSettings: View {
             .accessibilityIdentifier("speech-pitch-picker")
             if let catalog, catalog.language == language, !catalog.options.isEmpty {
                 auditionButton(
+                    id: "system-current",
                     subtitle: "按当前语速（\(model.speechPreferences.rate.title)）与音调（\(model.speechPreferences.pitch.title)）试听\(language.title)",
                     enabled: true
                 ) {
                     model.stopSpeaking()
-                    audition.toggleSystem(language: language, preferences: model.speechPreferences)
+                    audition.toggleSystem(id: "system-current", language: language, preferences: model.speechPreferences)
                 }
             }
             if let error = audition.errorMessage {
@@ -443,22 +517,24 @@ struct TurnVoiceSettings: View {
         }
     }
 
-    private func auditionButton(subtitle: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func auditionButton(id: String, subtitle: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        let isThisLoading = audition.activeID == id && audition.isLoading
+        let isThisPlaying = audition.activeID == id && audition.isPlaying
+        return Button(action: action) {
             HStack(spacing: 10) {
-                if audition.isLoading {
+                if isThisLoading {
                     ProgressView()
                         .tint(MuralColor.orange)
                         .frame(width: 24, height: 24)
                         .accessibilityHidden(true)
                 } else {
-                    Image(systemName: audition.isPlaying ? "stop.circle.fill" : "play.circle.fill")
+                    Image(systemName: isThisPlaying ? "stop.circle.fill" : "play.circle.fill")
                         .font(.title3)
-                        .foregroundStyle(audition.isPlaying ? MuralColor.alert : (enabled ? MuralColor.orange : MuralColor.secondary))
+                        .foregroundStyle(isThisPlaying ? MuralColor.alert : (enabled ? MuralColor.orange : MuralColor.secondary))
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(audition.isLoading ? "正在生成试听…" : (audition.isPlaying ? "停止试听" : "试听当前声音"))
+                    Text(isThisLoading ? "正在生成试听…" : (isThisPlaying ? "停止试听" : "试听当前声音"))
                         .font(.body.weight(.semibold))
                         .foregroundStyle(enabled ? MuralColor.ink : MuralColor.secondary)
                     Text(verbatim: subtitle)
@@ -468,7 +544,7 @@ struct TurnVoiceSettings: View {
             }
             .padding(.vertical, 2)
         }
-        .disabled(!enabled && !audition.isPlaying && !audition.isLoading)
+        .disabled(!enabled && !isThisPlaying && !isThisLoading)
         .accessibilityIdentifier("audition-voice-button")
     }
 
@@ -509,41 +585,61 @@ struct TurnVoiceSettings: View {
     }
 
     private func choice(_ title: String, subtitle: String, badge: String?, option: SpeechVoiceOption?, selected: Bool) -> some View {
-        Button {
-            audition.stop()
-            model.updateSpeechPreferences { $0.selectVoice(option?.id, for: language, locale: option?.language) }
-        } label: {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(verbatim: title)
-                            .font(.body.weight(selected ? .semibold : .regular))
-                            .foregroundStyle(MuralColor.ink)
-                        if let badge {
-                            Text(badge)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(MuralColor.orange)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(MuralColor.orange.opacity(0.12), in: Capsule())
+        let rowAuditionID = option.map { "system-\($0.id)" }
+        let rowPlaying = rowAuditionID != nil && audition.activeID == rowAuditionID && audition.isPlaying
+        return HStack(spacing: 8) {
+            Button {
+                audition.stop()
+                model.updateSpeechPreferences { $0.selectVoice(option?.id, for: language, locale: option?.language) }
+            } label: {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(verbatim: title)
+                                .font(.body.weight(selected ? .semibold : .regular))
+                                .foregroundStyle(MuralColor.ink)
+                            if let badge {
+                                Text(badge)
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(MuralColor.orange)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(MuralColor.orange.opacity(0.12), in: Capsule())
+                            }
                         }
+                        Text(verbatim: subtitle)
+                            .font(.caption)
+                            .foregroundStyle(MuralColor.secondary)
                     }
-                    Text(verbatim: subtitle)
-                        .font(.caption)
-                        .foregroundStyle(MuralColor.secondary)
+                    Spacer(minLength: 4)
+                    if selected {
+                        Image(systemName: "checkmark")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(MuralColor.orange)
+                            .accessibilityHidden(true)
+                    }
                 }
-                Spacer()
-                if selected {
-                    Image(systemName: "checkmark")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(MuralColor.orange)
-                        .accessibilityHidden(true)
-                }
+                .padding(.vertical, 2)
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 2)
-            .contentShape(Rectangle())
+            .buttonStyle(.borderless)
+            .accessibilityLabel(option?.title ?? title)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            if let option, let rowAuditionID {
+                Button {
+                    model.stopSpeaking()
+                    var previewPrefs = model.speechPreferences
+                    previewPrefs.selectVoice(option.id, for: language, locale: option.language)
+                    audition.toggleSystem(id: rowAuditionID, language: language, preferences: previewPrefs)
+                } label: {
+                    Image(systemName: rowPlaying ? "stop.circle.fill" : "play.circle")
+                        .font(.title3)
+                        .foregroundStyle(rowPlaying ? MuralColor.alert : MuralColor.orange)
+                        .muralIconTarget()
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(rowPlaying ? "停止试听 \(option.name)" : "试听 \(option.name)")
+            }
         }
-        .accessibilityLabel(option?.title ?? title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

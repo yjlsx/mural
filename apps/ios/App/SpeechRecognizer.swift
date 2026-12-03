@@ -279,6 +279,7 @@ final class SpeechRecognizer: SpeechCapturing {
         request = nil
         task?.cancel()
         task = nil
+        cachedRecognizers.removeAll()
     }
 
     nonisolated static func audioTap(

@@ -77,7 +77,7 @@ final class TranslationLifecycleTests: XCTestCase {
             XCTAssertTrue(model.hasTranslationKey)
             XCTAssertTrue(model.hasProviderKey)
             XCTAssertFalse(model.needsProviderSetup)
-            XCTAssertTrue(model.deliveryDescription.contains("api.openai.com"))
+            XCTAssertEqual(model.deliveryDescription, "自选接口已就绪")
         }
         model.toggleListening()
         XCTAssertEqual(model.speechPhase, .idle)
@@ -656,7 +656,7 @@ final class TranslationLifecycleTests: XCTestCase {
 
         try model.configureProvider(baseURL: "https://new-provider.invalid/v1", model: "fixture", key: "new-key-fixture")
 
-        XCTAssertEqual(model.deliveryDescription, "原文发送至 new-provider.invalid · 语音识别音频可能由 Apple 处理")
+        XCTAssertEqual(model.deliveryDescription, "自选接口已就绪")
     }
 
     func testConnectionDiagnosticsCannotReplaceOrResendAFailedTurn() async throws {

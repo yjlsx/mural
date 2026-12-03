@@ -50,8 +50,9 @@ public struct TranslationStreamDecoder: Sendable {
     private static func hasSuccessfulStop(in choice: [String: Any]) throws -> Bool {
         guard let raw = choice["finish_reason"], !(raw is NSNull) else { return false }
         guard let reason = raw as? String else { throw Failure.malformed }
+        if reason.isEmpty { return false }
         switch reason.lowercased() {
-        case "stop", "end_turn": return true
+        case "stop", "end_turn", "stop_sequence": return true
         case "length", "max_tokens": throw Failure.outputLimit
         case "content_filter": throw Failure.refused
         case "tool_calls", "function_call": throw Failure.notTranslation
@@ -85,6 +86,13 @@ public struct TranslationStreamDecoder: Sendable {
         for key in ["reasoning_content", "reasoning"] {
             if let text = message[key] as? String, TranslationText.hasVisibleText(text) { return true }
         }
+        if let parts = message["content"] as? [[String: Any]] {
+            for part in parts {
+                if let type = (part["type"] as? String)?.lowercased(), type == "thinking" || type == "reasoning" {
+                    return true
+                }
+            }
+        }
         return false
     }
 
@@ -104,7 +112,11 @@ public struct TranslationStreamDecoder: Sendable {
     }
 
     private static func visibleText(in message: [String: Any]) throws -> String? {
-        if let role = message["role"], !(role is NSNull), role as? String != "assistant" { throw Failure.notTranslation }
+        if let role = message["role"], !(role is NSNull) {
+            guard let roleName = role as? String, roleName.isEmpty || roleName == "assistant" else {
+                throw Failure.notTranslation
+            }
+        }
         if let call = message["function_call"], !(call is NSNull) { throw Failure.notTranslation }
         if let calls = message["tool_calls"], !(calls is NSNull) {
             guard let list = calls as? [Any], list.isEmpty else { throw Failure.notTranslation }
@@ -119,8 +131,10 @@ public struct TranslationStreamDecoder: Sendable {
         var text = ""
         for part in parts {
             if let type = part["type"] {
-                if type as? String == "refusal" { throw Failure.refused }
-                guard type as? String == "text" || type as? String == "output_text" else { throw Failure.malformed }
+                let kind = (type as? String)?.lowercased()
+                if kind == "refusal" { throw Failure.refused }
+                if kind == "thinking" || kind == "reasoning" { continue }
+                guard kind == "text" || kind == "output_text" else { throw Failure.malformed }
             }
             guard let value = part["text"] as? String else { throw Failure.malformed }
             text += value

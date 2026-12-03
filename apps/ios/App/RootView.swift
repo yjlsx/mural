@@ -70,7 +70,7 @@ struct RootView<TranslationJob: View>: View {
                     tab = .translate
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if let turn = model.speakingTurn { CurrentPlaybackControl(turn: turn, slowly: model.isSlowReplay, stop: model.stopPlayback(of:)) }
+                    if let turn = model.speakingTurn { CurrentPlaybackControl(turn: turn, slowly: model.isSlowReplay, loading: model.isSynthesizingSpeech, stop: model.stopPlayback(of:)) }
                 }
             }
                 .fullScreenCover(item: $presentedHistoryTurn, onDismiss: model.stopSpeaking) { record in
@@ -176,7 +176,7 @@ struct TranslationView: View {
             Button("仅翻译定稿") { confirmRecordingChoice(.finalOnly, request: request) }
             Button("取消", role: .cancel) {}
         } message: { request in
-            Text("接收地址：\(request.endpoint.absoluteString)\n\n边说边译会分次发送临时原文，服务商可能逐次计费。仅翻译定稿只发送完整语句。语音识别音频可能由 Apple 处理。")
+            Text("边说边译会在说话时实时预览译文（可能分次请求）；仅翻译定稿只在说完后翻译整句。")
         }
         .alert(Text(verbatim: (model.typedReplyLanguage ?? .zh).clearDraftActions.question), isPresented: Binding(get: { pendingInputClear != nil }, set: { if !$0 { pendingInputClear = nil } }), presenting: pendingInputClear) { requested in
             let words = (model.typedReplyLanguage ?? .zh).clearDraftActions
@@ -610,18 +610,18 @@ struct TranslationView: View {
                     }
                 }
             }
-            if !model.usesSystemTranslation, !needsSetup, let destination = model.configuration.endpointURL, let host = destination.host {
+            if !model.usesSystemTranslation, !needsSetup, let destination = model.configuration.endpointURL {
                 let mode = model.providerSpeechMode?.rawValue ?? "选择字幕模式"
                 Button { showRecordingChoice(for: destination, action: .setMode) } label: {
-                    Label("\(mode) · 发往 \(host)", systemImage: "chevron.up.chevron.down")
-                        .font(.caption)
+                    Label(mode, systemImage: "chevron.up.chevron.down")
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(MuralColor.secondary)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                        .truncationMode(.middle)
                         .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("查看接收地址和字幕模式").accessibilityValue("\(mode)，\(host)")
+                .accessibilityLabel("切换语音字幕模式").accessibilityValue(mode)
                 .accessibilityHint("仅更改之后的录音，不会打开麦克风")
                 .disabled(model.speechPhase != .idle || model.isTranslating)
             }
@@ -715,31 +715,33 @@ struct TranslationView: View {
                 if compactLanguageControls {
                     Text(languageDirection).font(.subheadline.weight(.semibold))
                 }
-                let canOpenProviderSettings = model.speechPhase == .idle && !model.isTranslating
-                Button { showingSettings = true } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: deliveryStatusSymbol)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(model.usesSystemTranslation || !model.needsProviderSetup ? MuralColor.orange : MuralColor.secondary)
-                            .accessibilityHidden(true)
-                        Text(model.deliveryDescription)
-                            .font(.caption)
-                            .foregroundStyle(MuralColor.secondary)
-                            .multilineTextAlignment(.leading)
-                        if canOpenProviderSettings {
-                            Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(MuralColor.secondary.opacity(0.7))
+                if model.keychainUnavailable || model.needsProviderSetup {
+                    let canOpenProviderSettings = model.speechPhase == .idle && !model.isTranslating
+                    Button { showingSettings = true } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: deliveryStatusSymbol)
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(MuralColor.orange)
                                 .accessibilityHidden(true)
+                            Text(model.deliveryDescription)
+                                .font(.caption)
+                                .foregroundStyle(MuralColor.secondary)
+                                .multilineTextAlignment(.leading)
+                            if canOpenProviderSettings {
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(MuralColor.secondary.opacity(0.7))
+                                    .accessibilityHidden(true)
+                            }
+                            Spacer(minLength: 0)
                         }
-                        Spacer(minLength: 0)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 2)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 2)
+                    .buttonStyle(.plain)
+                    .disabled(!canOpenProviderSettings)
+                    .accessibilityHint("打开设置核对或切换翻译方式")
                 }
-                .buttonStyle(.plain)
-                .disabled(!canOpenProviderSettings)
-                .accessibilityHint("打开设置核对或切换翻译方式")
 
                 if !showingTextInput && model.turns.isEmpty && model.parkedDrafts.isEmpty && !model.hasUnfinishedSource && model.turnRecovery == nil && model.speechInputFallback == nil && model.speechPhase == .idle && !model.isTranslating {
                     let hint = firstTurnHint
@@ -827,7 +829,7 @@ struct TranslationView: View {
                     .foregroundStyle(MuralColor.secondary)
                 }
             }
-            if let turn = model.speakingTurn { CurrentPlaybackControl(turn: turn, slowly: model.isSlowReplay, stop: model.stopPlayback(of:)) }
+            if let turn = model.speakingTurn { CurrentPlaybackControl(turn: turn, slowly: model.isSlowReplay, loading: model.isSynthesizingSpeech, stop: model.stopPlayback(of:)) }
         }
     }
 

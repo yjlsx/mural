@@ -519,4 +519,25 @@ final class TranslationConfigurationTests: XCTestCase {
         restored.providerSpeechModel = ""
         XCTAssertEqual(restored, SpeechPreferences())
     }
+
+    func testStreamingDecoderAcceptsEmptyRelayDeltaRoleFinishReasonStopSequenceAndThinkingParts() throws {
+        var decoder = TranslationStreamDecoder()
+        let payload =
+            "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"你\"},\"finish_reason\":\"\"}]}\n\n" +
+            "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"internal\"},{\"type\":\"text\",\"text\":\"好\"}]},\"finish_reason\":\"stop_sequence\"}]}\n\n" +
+            "data: [DONE]\n\n"
+
+        var updates: [String] = []
+        for byte in payload.utf8 {
+            if let update = try decoder.consume(byte: byte) { updates.append(update) }
+        }
+
+        XCTAssertEqual(updates, ["你", "你好"])
+        XCTAssertEqual(try decoder.finish(), "你好")
+
+        let thinkingOnly = Data(#"{"choices":[{"index":0,"message":{"role":"assistant","content":[{"type":"thinking","thinking":"plan"}]},"finish_reason":"stop"}]}"#.utf8)
+        XCTAssertThrowsError(try TranslationStreamDecoder.completedText(from: thinkingOnly)) { error in
+            XCTAssertEqual(error as? TranslationStreamDecoder.Failure, .reasoningOnly)
+        }
+    }
 }
