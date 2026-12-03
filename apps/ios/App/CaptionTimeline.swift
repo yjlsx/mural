@@ -47,10 +47,16 @@ struct TimelineTranslation<Content: View>: View {
         }
         .background {
             GeometryReader { geometry in
-                Color.clear.preference(key: CaptionBoundsKey.self, value: CaptionBounds(translation: geometry.frame(in: .named(CaptionSpace.content))))
+                let raw = geometry.frame(in: .named(CaptionSpace.content))
+                let snapped = CGRect(x: raw.origin.x.rounded(), y: raw.origin.y.rounded(), width: raw.width.rounded(), height: raw.height.rounded())
+                Color.clear.preference(key: CaptionBoundsKey.self, value: CaptionBounds(translation: snapped))
             }
         }
     }
+}
+
+private final class CaptionBoundsBox {
+    var value = CaptionBounds()
 }
 
 struct CaptionTimeline<Content: View>: View {
@@ -58,6 +64,7 @@ struct CaptionTimeline<Content: View>: View {
     let hasActivity: Bool
     @ViewBuilder var content: (CGFloat) -> Content
     @State private var bounds = CaptionBounds()
+    @State private var latestBounds = CaptionBoundsBox()
 
     var body: some View {
         GeometryReader { viewport in
@@ -69,7 +76,7 @@ struct CaptionTimeline<Content: View>: View {
                         Color.clear.frame(height: 1)
                             .background {
                                 GeometryReader { geometry in
-                                    Color.clear.preference(key: CaptionBoundsKey.self, value: CaptionBounds(end: geometry.frame(in: .named(CaptionSpace.content)).maxY))
+                                    Color.clear.preference(key: CaptionBoundsKey.self, value: CaptionBounds(end: geometry.frame(in: .named(CaptionSpace.content)).maxY.rounded()))
                                 }
                             }
                             .accessibilityHidden(true).id(CaptionAnchor.end)
@@ -83,7 +90,16 @@ struct CaptionTimeline<Content: View>: View {
                     let distance = abs(drag.translation.height)
                     if followsNewest, hasActivity, distance > 16, distance > abs(drag.translation.width) { followsNewest = false }
                 })
-                .onPreferenceChange(CaptionBoundsKey.self) { bounds = $0 }
+                .onPreferenceChange(CaptionBoundsKey.self) { next in
+                    latestBounds.value = next
+                    guard followsNewest && hasActivity else { return }
+                    if bounds != next { bounds = next }
+                }
+                .onChange(of: followsNewest) { _, following in
+                    if following && hasActivity && bounds != latestBounds.value {
+                        bounds = latestBounds.value
+                    }
+                }
                 .onChange(of: position) { _, next in
                     if let next { reader.scrollTo(next.anchor, anchor: next.alignment) }
                 }

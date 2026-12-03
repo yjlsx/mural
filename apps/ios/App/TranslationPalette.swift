@@ -77,9 +77,12 @@ struct MuralActionButtonStyle: ButtonStyle {
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, minHeight: 52)
             .foregroundStyle(foreground)
-            .background(fill, in: shape)
+            .background {
+                shape
+                    .fill(fill)
+                    .shadow(color: shadowColor, radius: emphasis == .quiet ? 6 : 8, x: 0, y: 2)
+            }
             .overlay(shape.strokeBorder(borderColor, lineWidth: 0.75))
-            .shadow(color: shadowColor, radius: emphasis == .quiet ? 6 : 9, x: 0, y: 3)
             .scaleEffect(!reduceMotion && configuration.isPressed ? 0.985 : 1)
             .opacity(isEnabled ? (configuration.isPressed ? 0.88 : 1) : 0.42)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
@@ -112,8 +115,11 @@ extension View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
-            .background(fill, in: shape)
+            .background {
+                shape
+                    .fill(fill)
+                    .shadow(color: MuralColor.warmShadow, radius: 8, x: 0, y: 2)
+            }
             .overlay(shape.strokeBorder(border ?? MuralColor.secondary.opacity(0.14), lineWidth: borderWidth))
-            .shadow(color: MuralColor.warmShadow, radius: 10, x: 0, y: 3)
     }
 }

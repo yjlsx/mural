@@ -74,6 +74,7 @@ private struct HistoryFavoriteButton: View {
 }
 
 private struct HistoryPassage: View {
+    let rawText: String
     let content: Text
     let collapsedLines: Int
     let expanded: Bool
@@ -81,20 +82,33 @@ private struct HistoryPassage: View {
     @Binding var overflows: Bool
     @State private var visibleHeight: CGFloat = 0
     @State private var fullHeight: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var needsOverflowMeasurement: Bool {
+        expanded || dynamicTypeSize.isAccessibilitySize || rawText.contains("\n") || rawText.count > (collapsedLines * 14)
+    }
 
     var body: some View {
-        content.lineLimit(expanded ? nil : collapsedLines)
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if !expanded { visibleHeight = $0 } }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityIdentifier(identifier)
-            .background(alignment: .topLeading) {
-                content.fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
-                    .hidden().accessibilityHidden(true).allowsHitTesting(false)
-            }
-            .onChange(of: visibleHeight > 0 && fullHeight > visibleHeight + 1, initial: true) { _, clipped in overflows = clipped }
+        if needsOverflowMeasurement {
+            content.lineLimit(expanded ? nil : collapsedLines)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if !expanded { visibleHeight = $0 } }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier(identifier)
+                .background(alignment: .topLeading) {
+                    content.fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
+                        .hidden().accessibilityHidden(true).allowsHitTesting(false)
+                }
+                .onChange(of: visibleHeight > 0 && fullHeight > visibleHeight + 1, initial: true) { _, clipped in overflows = clipped }
+        } else {
+            content.lineLimit(collapsedLines)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier(identifier)
+        }
     }
 }
 
@@ -106,10 +120,10 @@ private struct HistoryRecordText: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HistoryPassage(content: Text(verbatim: record.translatedText).font(.headline).foregroundStyle(MuralColor.ink), collapsedLines: 6,
+            HistoryPassage(rawText: record.translatedText, content: Text(verbatim: record.translatedText).font(.headline).foregroundStyle(MuralColor.ink), collapsedLines: 6,
                            expanded: expanded, identifier: "history-translation", overflows: $translationOverflows)
                 .lineSpacing(2)
-            HistoryPassage(content: Text(verbatim: record.sourceText).font(.subheadline).foregroundStyle(MuralColor.secondary), collapsedLines: 3,
+            HistoryPassage(rawText: record.sourceText, content: Text(verbatim: record.sourceText).font(.subheadline).foregroundStyle(MuralColor.secondary), collapsedLines: 3,
                            expanded: expanded, identifier: "history-original", overflows: $originalOverflows)
                 .lineSpacing(2)
             if expanded || translationOverflows || originalOverflows {
@@ -207,27 +221,63 @@ struct HistoryView: View {
     @State private var expandedRecords = Set<UUID>()
     @State private var copiedRecordID: UUID?
     @State private var dayReference = Date()
+    private struct FilterKey: Equatable {
+        let revision: UInt64
+        let search: String
+        let favoritesOnly: Bool
+        let selectedDirection: String?
+        let day: Date
+    }
+
+    private struct FilteredSnapshot {
+        let key: FilterKey
+        let queryIsEmpty: Bool
+        let activeDirection: String?
+        let hasScopedMatches: Bool
+        let visibleRecordIDs: [UUID]
+        let sections: [HistoryDaySection]
+    }
+
+    @State private var cachedSnapshot: FilteredSnapshot?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
 
-    private func directionLabel(for record: TranslationRecord) -> String {
+    private static func directionLabel(for record: TranslationRecord) -> String {
         "\(record.effectiveSourceLanguage) → \(record.targetLanguage)"
     }
 
-    private var availableDirections: [String] {
-        var seen = Set<String>()
-        return store.records.map(directionLabel(for:)).filter { seen.insert($0).inserted }
+    private static func buildSnapshot(for key: FilterKey, records: [TranslationRecord], availableDirections: [String], dayReference: Date) -> FilteredSnapshot {
+        let query = HistoryQuery(key.search)
+        let activeDirection = key.selectedDirection.flatMap { availableDirections.contains($0) ? $0 : nil }
+        let matches = query.isEmpty ? records : records.filter(query.matches)
+        let scopedMatches = activeDirection.map { pair in matches.filter { directionLabel(for: $0) == pair } } ?? matches
+        let visibleRecords = key.favoritesOnly ? scopedMatches.filter(\.isFavorite) : scopedMatches
+        let sections = HistoryDaySection.sections(for: visibleRecords, now: dayReference)
+        return FilteredSnapshot(
+            key: key,
+            queryIsEmpty: query.isEmpty,
+            activeDirection: activeDirection,
+            hasScopedMatches: !scopedMatches.isEmpty,
+            visibleRecordIDs: visibleRecords.map(\.id),
+            sections: sections
+        )
     }
 
     var body: some View {
-        let query = HistoryQuery(search)
-        let activeDirection = selectedDirection.flatMap { availableDirections.contains($0) ? $0 : nil }
+        let availableDirections = store.availableDirections
+        let filterKey = FilterKey(
+            revision: store.historyRevision,
+            search: search,
+            favoritesOnly: favoritesOnly,
+            selectedDirection: selectedDirection,
+            day: Calendar.current.startOfDay(for: dayReference)
+        )
+        let snapshot = (cachedSnapshot?.key == filterKey ? cachedSnapshot : nil)
+            ?? Self.buildSnapshot(for: filterKey, records: store.records, availableDirections: availableDirections, dayReference: dayReference)
+        let activeDirection = snapshot.activeDirection
         let showsAllHistory = !favoritesOnly && search.isEmpty && activeDirection == nil
-        let favoriteCount = store.records.filter(\.isFavorite).count
-        let matches = query.isEmpty ? store.records : store.records.filter(query.matches)
-        let scopedMatches = activeDirection.map { pair in matches.filter { directionLabel(for: $0) == pair } } ?? matches
-        let visibleRecords = favoritesOnly ? scopedMatches.filter(\.isFavorite) : scopedMatches
-        let sections = HistoryDaySection.sections(for: visibleRecords, now: dayReference)
+        let favoriteCount = store.favoriteCount
+        let sections = snapshot.sections
         let footerLayout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())
         List {
             ForEach(sections) { section in
@@ -383,8 +433,8 @@ struct HistoryView: View {
             }
         }
         .overlay {
-            if visibleRecords.isEmpty && store.historyIssue == nil {
-                if !query.isEmpty && favoritesOnly && !scopedMatches.isEmpty {
+            if snapshot.visibleRecordIDs.isEmpty && store.historyIssue == nil {
+                if !snapshot.queryIsEmpty && favoritesOnly && snapshot.hasScopedMatches {
                     ContentUnavailableView {
                         Label("收藏中没有匹配的记录", systemImage: "star")
                     } description: {
@@ -402,7 +452,7 @@ struct HistoryView: View {
                         Button("清除方向筛选") { selectedDirection = nil }
                             .buttonStyle(.bordered)
                     }
-                } else if !query.isEmpty { ContentUnavailableView.search(text: search) }
+                } else if !snapshot.queryIsEmpty { ContentUnavailableView.search(text: search) }
                 else {
                     ContentUnavailableView {
                         Label(favoritesOnly ? "还没有收藏" : "还没有翻译记录", systemImage: favoritesOnly ? "star" : "clock")
@@ -417,7 +467,12 @@ struct HistoryView: View {
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索原文或译文")
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
-        .onChange(of: visibleRecords.map(\.id)) { _, ids in visibleRecordsChanged(ids) }
+        .onChange(of: filterKey, initial: true) { _, next in
+            if cachedSnapshot?.key != next {
+                cachedSnapshot = Self.buildSnapshot(for: next, records: store.records, availableDirections: store.availableDirections, dayReference: dayReference)
+            }
+        }
+        .onChange(of: snapshot.visibleRecordIDs) { _, ids in visibleRecordsChanged(ids) }
         .onAppear { dayReference = Date() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { dayReference = Date() } }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in dayReference = Date() }
@@ -454,7 +509,7 @@ struct HistoryView: View {
     }
 
     private func historyFilterStrip(totalCount: Int, favoriteCount: Int, activeDirection: String?) -> some View {
-        let directions = availableDirections
+        let directions = store.availableDirections
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 filterChip(title: "全部 · \(totalCount)", selected: !favoritesOnly && activeDirection == nil) {

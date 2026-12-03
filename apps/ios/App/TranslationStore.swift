@@ -112,6 +112,11 @@ final class TranslationStore: ObservableObject {
     @Published var configuration: TranslationConfiguration { didSet { persist(configuration, key: configurationKey) } }
     @Published var speechPreferences: SpeechPreferences { didSet { persist(speechPreferences, key: speechPreferencesKey) } }
     @Published private(set) var records: [TranslationRecord] = []
+    private(set) var historyRevision: UInt64 = 0
+    private var recordsByID: [UUID: TranslationRecord] = [:]
+    private(set) var favoriteCount: Int = 0
+    private(set) var quickFavorites: [TranslationRecord] = []
+    private(set) var availableDirections: [String] = []
     @Published private(set) var historyIssue: HistoryIssue?
     @Published private(set) var failedHistoryEdits: [UUID: HistoryRowEdit] = [:]
     @Published private(set) var unsavedTurns: [UUID: TurnHistoryIssue] = [:]
@@ -139,6 +144,8 @@ final class TranslationStore: ObservableObject {
         }
     }
     private let historyFile: TranslationHistoryFile
+    private let encoder = JSONEncoder()
+    private let decoder = JSONDecoder()
     private var loadedHistory = false
     private let configurationKey = "translation.configuration.v1"
     private let speechPreferencesKey = "translation.speech-preferences.v1"
@@ -213,7 +220,7 @@ final class TranslationStore: ObservableObject {
     private func loadLegacy<Element: Decodable>(_ type: Element.Type, from archive: LegacyConversationArchive) -> [Element]? {
         guard let stored = defaults.object(forKey: archive.rawValue) else { return [] }
         guard let data = stored as? Data else { return nil }
-        return try? JSONDecoder().decode([Element].self, from: data)
+        return try? decoder.decode([Element].self, from: data)
     }
 
     func reloadHistory() {
@@ -233,9 +240,30 @@ final class TranslationStore: ObservableObject {
 
     private func publishHistory(_ updated: [TranslationRecord]) {
         records = updated
+        historyRevision &+= 1
+        var indexed: [UUID: TranslationRecord] = [:]
+        indexed.reserveCapacity(updated.count)
+        var favorites = 0
+        var topFavorites: [TranslationRecord] = []
+        topFavorites.reserveCapacity(6)
+        var seenDirections = Set<String>()
+        var directions: [String] = []
+        for record in updated {
+            indexed[record.id] = record
+            if record.isFavorite {
+                favorites += 1
+                if topFavorites.count < 6 { topFavorites.append(record) }
+            }
+            let pair = "\(record.effectiveSourceLanguage) → \(record.targetLanguage)"
+            if seenDirections.insert(pair).inserted { directions.append(pair) }
+        }
+        recordsByID = indexed
+        favoriteCount = favorites
+        quickFavorites = topFavorites
+        availableDirections = directions
         if !failedHistoryEdits.isEmpty {
             failedHistoryEdits = failedHistoryEdits.filter { id, edit in
-                updated.first(where: { $0.id == id }).map { edit.isNeeded(for: $0) } ?? false
+                indexed[id].map { edit.isNeeded(for: $0) } ?? false
             }
         }
     }
@@ -243,7 +271,7 @@ final class TranslationStore: ObservableObject {
     func historyStatus(for id: UUID) -> TurnHistoryStatus {
         if let issue = unsavedTurns[id] { return .notSaved(issue) }
         guard loadedHistory else { return .unconfirmed }
-        guard let record = records.first(where: { $0.id == id }) else { return .sessionOnly }
+        guard let record = recordsByID[id] else { return .sessionOnly }
         return .saved(record)
     }
 
@@ -494,6 +522,6 @@ final class TranslationStore: ObservableObject {
     }
 
     private func persist<Value: Encodable>(_ value: Value, key: String) {
-        if let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: key) }
+        if let data = try? encoder.encode(value) { defaults.set(data, forKey: key) }
     }
 }

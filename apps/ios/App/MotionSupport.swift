@@ -39,14 +39,15 @@ struct LiveAudioMeter: View {
         let clamped = active ? min(1, max(0, meter.level)) : 0
         HStack(spacing: 3) {
             ForEach(0..<Self.weights.count, id: \.self) { index in
-                let barHeight = 4 + (clamped * Self.weights[index] * 14)
+                let scale = (4.0 + clamped * Self.weights[index] * 14.0) / 18.0
                 Capsule()
                     .fill(MuralColor.orange)
-                    .frame(width: 3, height: CGFloat(barHeight))
+                    .frame(width: 3, height: 18)
+                    .scaleEffect(y: CGFloat(scale), anchor: .center)
             }
         }
         .frame(height: 18)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: clamped)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.09), value: clamped)
         .accessibilityHidden(true)
     }
 }

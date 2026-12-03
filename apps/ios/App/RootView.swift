@@ -423,9 +423,12 @@ struct TranslationView: View {
             .disabled(!canSwap)
             languageButton(.target)
         }
-        .background(MuralColor.paper, in: barShape)
+        .background {
+            barShape
+                .fill(MuralColor.paper)
+                .shadow(color: MuralColor.warmShadow, radius: 8, x: 0, y: 2)
+        }
         .overlay(barShape.strokeBorder(MuralColor.secondary.opacity(0.14), lineWidth: 0.75))
-        .shadow(color: MuralColor.warmShadow, radius: 10, x: 0, y: 3)
     }
 
     private var quickLanguageStrip: some View {
@@ -568,9 +571,12 @@ struct TranslationView: View {
                             .muralSymbolSwap(showingTextInput)
                             .muralIconTarget()
                             .frame(width: 52, height: 52)
-                            .background(MuralColor.paper, in: keyboardShape)
+                            .background {
+                                keyboardShape
+                                    .fill(MuralColor.paper)
+                                    .shadow(color: MuralColor.warmShadow, radius: 6, x: 0, y: 2)
+                            }
                             .overlay(keyboardShape.strokeBorder(showingTextInput ? MuralColor.orange.opacity(0.35) : MuralColor.secondary.opacity(0.16), lineWidth: 0.75))
-                            .shadow(color: MuralColor.warmShadow, radius: 6, x: 0, y: 2)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(showingTextInput ? "收起文字输入" : "输入或修改文字")
@@ -749,11 +755,11 @@ struct TranslationView: View {
                         HStack(alignment: .center, spacing: 14) {
                             ZStack {
                                 MuralOrb(size: 50)
+                                    .shadow(color: MuralColor.orange.opacity(0.24), radius: 8, x: 0, y: 3)
                                 Image(systemName: hint.symbol)
                                     .font(.title3.weight(.semibold))
                                     .foregroundStyle(.white)
                             }
-                            .shadow(color: MuralColor.orange.opacity(0.24), radius: 8, x: 0, y: 3)
                             .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(hint.title)
@@ -834,7 +840,7 @@ struct TranslationView: View {
     }
 
     private var quickFavorites: [TranslationRecord] {
-        Array(model.store.records.filter(\.isFavorite).prefix(6))
+        model.store.quickFavorites
     }
 
     private var favoritePhraseShelf: some View {
@@ -1170,102 +1176,42 @@ struct TranslationView: View {
     }
 
     private func turnCard(_ turn: TranslationRecord, laneInset: CGFloat) -> some View {
-        let playing = model.speakingTurnID == turn.id
         let pair = TurnLanguagePair(turn: turn)
         let isReverse = pair?.lane(relativeTo: model.firstTurnPair) == .reverse
-        let cardFill = isReverse ? MuralColor.butter : MuralColor.paper
-        let cardBorder = isReverse ? MuralColor.orange.opacity(0.22) : MuralColor.secondary.opacity(0.14)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                directionHeading(source: turn.effectiveSourceLanguage, target: turn.targetLanguage)
-                Spacer(minLength: 4)
-                TurnHistoryFavorite(store: model.store, id: turn.id)
-                    .padding(.vertical, -10)
-                    .padding(.trailing, -10)
-            }
-            Text(turn.translatedText)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(MuralColor.ink)
-                .lineSpacing(4)
-                .textSelection(.enabled)
-                .accessibilityIdentifier("translated-text")
-            TurnOriginalText(text: turn.sourceText) { followsNewest = false }
-            TurnHistoryRecovery(store: model.store, turn: turn)
-            if let issue = model.playbackIssue, issue.turnID == turn.id { TurnPlaybackNotice(issue: issue) }
-            Divider()
-                .opacity(0.45)
-                .padding(.top, 2)
-            turnActionLayout {
-                replyControl(turn)
-                HStack(spacing: 2) {
-                    Menu {
-                        SlowReplayAction { model.replaySlowly(turn) }.disabled(model.speechPhase != .idle)
-                        if let direction = ReplyDirection(to: turn) {
-                            Button { openTypedReply(direction) } label: { Label("用\(direction.source.title)打字回复", systemImage: "keyboard") }
-                                .disabled(model.speechPhase != .idle || model.isTranslating)
-                        } else if turn.sourceLanguage == "自动识别" {
-                            Menu("用\(turn.targetLanguage)打字回复") {
-                                Section("回复要译成哪种语言？") { ReplyLanguageChoices(turn: turn, action: openTypedReply) }
-                            }
-                            .disabled(model.speechPhase != .idle || model.isTranslating)
-                        }
-                        Button {
-                            guard model.useOriginal(from: turn) else { return }
-                            showingTextInput = true
-                            editingText = true
-                        } label: { Label("编辑本段原文", systemImage: "pencil") }
-                        .disabled(model.speechPhase != .idle || model.isTranslating)
-                        Button { model.copy(turn.translatedText) } label: { Label("复制本段译文", systemImage: "doc.on.doc") }
-                            .accessibilityHint("仅复制到本机，10 分钟内可粘贴")
-                        ShareLink(item: turn.translatedText) { Label("分享本段译文", systemImage: "square.and.arrow.up") }
-                        if turn.sourceLanguage == "自动识别", ReplyDirection(to: turn) != nil {
-                            Menu("选择语音回复的目标语言") { ReplyLanguageChoices(turn: turn) { requestRecording(reply: $0) } }
-                                .disabled(replyUnavailable)
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .foregroundStyle(MuralColor.secondary)
-                            .muralIconTarget()
-                    }
-                    .accessibilityLabel("更多本段操作")
-                    TurnPresentationButton(turn: turn) {
-                        editingText = false
-                        model.stopSpeaking()
-                        presentedTurn = turn
-                    }
-                    .disabled(model.speechPhase != .idle || model.isTranslating)
-                    TurnPlaybackButton(turn: turn, playing: playing, replaySlowly: { model.replaySlowly(turn) }) { model.toggleSpeech(turn) }
-                        .disabled(model.speechPhase != .idle)
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            .padding(.bottom, -6)
-        }
-        .muralCard(cardFill, border: cardBorder)
-        .contextMenu {
-            Button { model.copy(turn.translatedText) } label: { Label("复制本段译文", systemImage: "doc.on.doc") }
-            Button { model.copy(turn.sourceText) } label: { Label("复制原文", systemImage: "doc.on.doc.fill") }
-            Button { model.toggleSpeech(turn) } label: {
-                Label(playing ? "停止朗读" : "朗读本段译文", systemImage: playing ? "stop.fill" : "speaker.wave.2")
-            }
-            .disabled(model.speechPhase != .idle)
-            SlowReplayAction { model.replaySlowly(turn) }
-                .disabled(model.speechPhase != .idle)
-            Button {
-                editingText = false
-                model.stopSpeaking()
-                presentedTurn = turn
-            } label: { Label("给对方看本段译文", systemImage: "arrow.up.left.and.arrow.down.right") }
-            .disabled(model.speechPhase != .idle || model.isTranslating)
-            Button {
+        let issue = model.playbackIssue.flatMap { $0.turnID == turn.id ? $0 : nil }
+        let historyStatus = model.store.historyStatus(for: turn.id)
+        let failedEdit = model.store.failedHistoryEdits[turn.id]
+        return TurnCardRow(
+            turn: turn,
+            store: model.store,
+            playing: model.speakingTurnID == turn.id,
+            isReverse: isReverse,
+            padding: lanePadding(for: pair, inset: laneInset),
+            playbackIssue: issue,
+            speechBusy: model.speechPhase != .idle,
+            translatingOrBusy: model.speechPhase != .idle || model.isTranslating,
+            replyUnavailable: replyUnavailable,
+            compactActions: dynamicTypeSize >= .xxLarge,
+            historyStatus: historyStatus,
+            failedEdit: failedEdit,
+            onExpandOriginal: { followsNewest = false },
+            onReplaySlowly: { model.replaySlowly(turn) },
+            onOpenTypedReply: openTypedReply,
+            onEditOriginal: {
                 guard model.useOriginal(from: turn) else { return }
                 showingTextInput = true
                 editingText = true
-            } label: { Label("编辑本段原文", systemImage: "pencil") }
-            .disabled(model.speechPhase != .idle || model.isTranslating)
-            ShareLink(item: turn.translatedText) { Label("分享本段译文", systemImage: "square.and.arrow.up") }
-        }
-        .padding(lanePadding(for: pair, inset: laneInset))
+            },
+            onCopy: { model.copy($0) },
+            onRequestRecording: { requestRecording(reply: $0) },
+            onPresent: {
+                editingText = false
+                model.stopSpeaking()
+                presentedTurn = turn
+            },
+            onToggleSpeech: { model.toggleSpeech(turn) }
+        )
+        .equatable()
     }
 
     private var replyUnavailable: Bool { model.speechPhase != .idle || model.isTranslating || model.needsProviderSetup }
@@ -1275,25 +1221,6 @@ struct TranslationView: View {
         showingParkedDrafts = false
         showingTextInput = true
         editingText = true
-    }
-
-    @ViewBuilder private func replyControl(_ turn: TranslationRecord) -> some View {
-        Group {
-            if let direction = ReplyDirection(to: turn) {
-                Button { requestRecording(reply: direction) } label: {
-                    Label("用\(turn.targetLanguage)回复", systemImage: "arrowshape.turn.up.left")
-                }
-                .accessibilityHint("开始听\(direction.source.title)，译成\(direction.target.title)")
-            } else if turn.sourceLanguage == "自动识别" {
-                Menu {
-                    Section("回复要译成哪种语言？") { ReplyLanguageChoices(turn: turn) { requestRecording(reply: $0) } }
-                } label: { Label("用\(turn.targetLanguage)回复", systemImage: "arrowshape.turn.up.left") }
-            }
-        }
-        .font(.subheadline.weight(.medium))
-        .foregroundStyle(MuralColor.orange)
-        .frame(minHeight: 44)
-        .disabled(replyUnavailable)
     }
 
     private var listeningButton: some View {
@@ -1411,10 +1338,6 @@ struct TranslationView: View {
 
     private var canTranslate: Bool {
         !model.needsProviderSetup && model.speechPhase == .idle && model.input.canSubmit
-    }
-
-    private var turnActionLayout: AnyLayout {
-        dynamicTypeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
     }
 
     private var replyControls: (cancel: String, finish: String, finishing: String, cancelWait: String) {
@@ -1770,5 +1693,150 @@ private struct MicrophoneLanguageList: View {
 
     static func title(for language: ConversationLanguage?) -> String {
         language?.title ?? "跟随 iPhone（\(ConversationLanguage.displayName(for: .current))）"
+    }
+}
+
+private struct TurnCardRow: View, Equatable {
+    let turn: TranslationRecord
+    let store: TranslationStore
+    let playing: Bool
+    let isReverse: Bool
+    let padding: EdgeInsets
+    let playbackIssue: TurnPlaybackIssue?
+    let speechBusy: Bool
+    let translatingOrBusy: Bool
+    let replyUnavailable: Bool
+    let compactActions: Bool
+    let historyStatus: TurnHistoryStatus
+    let failedEdit: HistoryRowEdit?
+    let onExpandOriginal: () -> Void
+    let onReplaySlowly: () -> Void
+    let onOpenTypedReply: (ReplyDirection) -> Void
+    let onEditOriginal: () -> Void
+    let onCopy: (String) -> Void
+    let onRequestRecording: (ReplyDirection) -> Void
+    let onPresent: () -> Void
+    let onToggleSpeech: () -> Void
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.turn == rhs.turn &&
+        lhs.playing == rhs.playing &&
+        lhs.isReverse == rhs.isReverse &&
+        lhs.padding == rhs.padding &&
+        lhs.playbackIssue == rhs.playbackIssue &&
+        lhs.speechBusy == rhs.speechBusy &&
+        lhs.translatingOrBusy == rhs.translatingOrBusy &&
+        lhs.replyUnavailable == rhs.replyUnavailable &&
+        lhs.compactActions == rhs.compactActions &&
+        lhs.historyStatus == rhs.historyStatus &&
+        lhs.failedEdit == rhs.failedEdit
+    }
+
+    private var actionLayout: AnyLayout {
+        compactActions ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
+    }
+
+    var body: some View {
+        let cardFill = isReverse ? MuralColor.butter : MuralColor.paper
+        let cardBorder = isReverse ? MuralColor.orange.opacity(0.22) : MuralColor.secondary.opacity(0.14)
+        let source = turn.effectiveSourceLanguage
+        let target = turn.targetLanguage
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("\(source) → \(Text(verbatim: target).fontWeight(.semibold))")
+                    .font(.caption).foregroundStyle(MuralColor.secondary)
+                    .accessibilityLabel(source == "自动识别" ? "自动识别原文，译成\(target)" : "\(source)译成\(target)")
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                TurnHistoryFavorite(store: store, id: turn.id)
+                    .padding(.vertical, -10)
+                    .padding(.trailing, -10)
+            }
+            Text(turn.translatedText)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(MuralColor.ink)
+                .lineSpacing(4)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("translated-text")
+            TurnOriginalText(text: turn.sourceText, onExpand: onExpandOriginal)
+            TurnHistoryRecovery(store: store, turn: turn)
+            if let playbackIssue { TurnPlaybackNotice(issue: playbackIssue) }
+            Divider()
+                .opacity(0.45)
+                .padding(.top, 2)
+            actionLayout {
+                replyControl
+                HStack(spacing: 2) {
+                    Menu {
+                        SlowReplayAction(replay: onReplaySlowly).disabled(speechBusy)
+                        if let direction = ReplyDirection(to: turn) {
+                            Button { onOpenTypedReply(direction) } label: { Label("用\(direction.source.title)打字回复", systemImage: "keyboard") }
+                                .disabled(translatingOrBusy)
+                        } else if turn.sourceLanguage == "自动识别" {
+                            Menu("用\(turn.targetLanguage)打字回复") {
+                                Section("回复要译成哪种语言？") { ReplyLanguageChoices(turn: turn, action: onOpenTypedReply) }
+                            }
+                            .disabled(translatingOrBusy)
+                        }
+                        Button(action: onEditOriginal) { Label("编辑本段原文", systemImage: "pencil") }
+                            .disabled(translatingOrBusy)
+                        Button { onCopy(turn.translatedText) } label: { Label("复制本段译文", systemImage: "doc.on.doc") }
+                            .accessibilityHint("仅复制到本机，10 分钟内可粘贴")
+                        ShareLink(item: turn.translatedText) { Label("分享本段译文", systemImage: "square.and.arrow.up") }
+                        if turn.sourceLanguage == "自动识别", ReplyDirection(to: turn) != nil {
+                            Menu("选择语音回复的目标语言") { ReplyLanguageChoices(turn: turn, action: onRequestRecording) }
+                                .disabled(replyUnavailable)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .foregroundStyle(MuralColor.secondary)
+                            .muralIconTarget()
+                    }
+                    .accessibilityLabel("更多本段操作")
+                    TurnPresentationButton(turn: turn, action: onPresent)
+                        .disabled(translatingOrBusy)
+                    TurnPlaybackButton(turn: turn, playing: playing, replaySlowly: onReplaySlowly, action: onToggleSpeech)
+                        .disabled(speechBusy)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .padding(.bottom, -6)
+        }
+        .muralCard(cardFill, border: cardBorder)
+        .contextMenu {
+            Button { onCopy(turn.translatedText) } label: { Label("复制本段译文", systemImage: "doc.on.doc") }
+            Button { onCopy(turn.sourceText) } label: { Label("复制原文", systemImage: "doc.on.doc.fill") }
+            Button(action: onToggleSpeech) {
+                Label(playing ? "停止朗读" : "朗读本段译文", systemImage: playing ? "stop.fill" : "speaker.wave.2")
+            }
+            .disabled(speechBusy)
+            SlowReplayAction(replay: onReplaySlowly)
+                .disabled(speechBusy)
+            Button(action: onPresent) { Label("给对方看本段译文", systemImage: "arrow.up.left.and.arrow.down.right") }
+                .disabled(translatingOrBusy)
+            Button(action: onEditOriginal) { Label("编辑本段原文", systemImage: "pencil") }
+                .disabled(translatingOrBusy)
+            ShareLink(item: turn.translatedText) { Label("分享本段译文", systemImage: "square.and.arrow.up") }
+        }
+        .padding(padding)
+    }
+
+    @ViewBuilder private var replyControl: some View {
+        Group {
+            if let direction = ReplyDirection(to: turn) {
+                Button { onRequestRecording(direction) } label: {
+                    Label("用\(turn.targetLanguage)回复", systemImage: "arrowshape.turn.up.left")
+                }
+                .accessibilityHint("开始听\(direction.source.title)，译成\(direction.target.title)")
+            } else if turn.sourceLanguage == "自动识别" {
+                Menu {
+                    Section("回复要译成哪种语言？") { ReplyLanguageChoices(turn: turn, action: onRequestRecording) }
+                } label: { Label("用\(turn.targetLanguage)回复", systemImage: "arrowshape.turn.up.left") }
+            }
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(MuralColor.orange)
+        .frame(minHeight: 44)
+        .disabled(replyUnavailable)
     }
 }

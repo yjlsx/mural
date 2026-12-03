@@ -97,16 +97,16 @@ final class SpeechStartupBuffer {
 final class TranslationViewModel: ObservableObject {
     @Published var sourceText = "" {
         didSet {
-            input = TranslationInput(sourceText)
             guard sourceText != oldValue else { return }
+            input = TranslationInput(sourceText)
             if speechPhase == .idle { draftActionID = UUID() }
             sourceWasCompleted = false
             if speechPhase == .idle && isTranslating { cancelTranslation() }
-            translatedText = ""
-            turnRecovery = nil
+            if !translatedText.isEmpty { translatedText = "" }
+            if turnRecovery != nil { turnRecovery = nil }
             if speechInputFallback != nil { speechInputFallback = nil }
-            errorMessage = nil
-            noticeMessage = nil
+            if errorMessage != nil { errorMessage = nil }
+            if noticeMessage != nil { noticeMessage = nil }
         }
     }
     private(set) var input = TranslationInput("")
@@ -753,10 +753,11 @@ final class TranslationViewModel: ObservableObject {
             }
             let changed = !receivedPartial || text != sourceText
             beginSpokenSourceIfNeeded()
-            caption = LiveCaption(previous: receivedPartial ? sourceText : "", current: text)
+            let nextCaption = LiveCaption(previous: receivedPartial ? sourceText : "", current: text)
+            if caption != nextCaption { caption = nextCaption }
             refreshVisiblePreview(for: text)
-            receivedPartial = true
-            sourceText = text
+            if !receivedPartial { receivedPartial = true }
+            if sourceText != text { sourceText = text }
             queuePreview()
             if changed { schedulePauseEndIfEnabled() }
         case .final(let text):
@@ -1441,10 +1442,10 @@ final class TranslationViewModel: ObservableObject {
                     if self.inFlightProviderPreviewSource != nil {
                         guard LiveCaption.canCarryPreview(from: source, into: self.sourceText) else { return }
                         self.visiblePreviewSource = source
-                        self.previewText = partial
+                        if self.previewText != partial { self.previewText = partial }
                     } else if self.isTranslating {
                         self.visiblePreviewSource = nil
-                        self.translatedText = partial
+                        if self.translatedText != partial { self.translatedText = partial }
                     }
                 }
                 result = .success(TurnTranslation(text))

@@ -169,6 +169,7 @@ struct TurnVoiceSettings: View {
     @ObservedObject var model: TranslationViewModel
     @State private var language: ConversationLanguage
     @State private var catalog: (language: ConversationLanguage, options: [SpeechVoiceOption])?
+    @State private var catalogLoadTask: Task<Void, Never>?
     @State private var searchText = ""
     @State private var customModelText: String
     @State private var customVoiceText: String
@@ -309,7 +310,7 @@ struct TurnVoiceSettings: View {
             reload(for: new)
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { reload(for: language) }
+            if phase == .active { reload(for: language, forceRefresh: true) }
             else { audition.stop() }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)) { notification in
@@ -320,7 +321,11 @@ struct TurnVoiceSettings: View {
             let reason = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
             if reason == .oldDeviceUnavailable { audition.stop() }
         }
-        .onDisappear { audition.stop() }
+        .onDisappear {
+            catalogLoadTask?.cancel()
+            catalogLoadTask = nil
+            audition.stop()
+        }
     }
 
     @ViewBuilder
@@ -548,8 +553,21 @@ struct TurnVoiceSettings: View {
         .accessibilityIdentifier("audition-voice-button")
     }
 
-    private func reload(for target: ConversationLanguage) {
-        catalog = (target, SpeechVoiceCatalog.options(for: target))
+    private func reload(for target: ConversationLanguage, forceRefresh: Bool = false) {
+        catalogLoadTask?.cancel()
+        catalogLoadTask = nil
+        if !forceRefresh, let cached = SpeechVoiceCatalog.cachedOptions(for: target) {
+            catalog = (target, cached)
+            return
+        }
+        if forceRefresh { SpeechVoiceCatalog.invalidateCache() }
+        catalogLoadTask = Task {
+            let loaded = await Task.detached(priority: .userInitiated) {
+                SpeechVoiceCatalog.options(for: target)
+            }.value
+            guard !Task.isCancelled else { return }
+            catalog = (target, loaded)
+        }
     }
 
     private func voiceList(_ options: [SpeechVoiceOption]) -> some View {
